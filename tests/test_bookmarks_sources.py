@@ -228,3 +228,16 @@ def test_search_sources_explain_when_karakeep_search_is_not_configured(host, fak
 
     assert by_query["error_code"] == by_feed["error_code"] == "search_unavailable"
     assert "Meilisearch" in by_query["error"]
+
+
+def test_feed_and_search_headers_default_to_their_source_and_title_overrides(host, fake_karakeep):
+    _serve_feeds_and_search(fake_karakeep)
+    host.add_instance("Home", fake_karakeep.base_url)
+
+    feed = host.fetch({"source": "feed", "feed_id": HN_FEED, "query": "ignored"})
+    search = host.fetch({"source": "search", "query": " is:fav ", "feed_id": HN_FEED})
+    custom = host.fetch({"source": "search", "query": "is:fav", "title": " Starred "})
+
+    assert (feed["source"], feed["source_name"], feed["title"]) == ("feed", "Hacker News", "")
+    assert (search["source"], search["source_name"], search["title"]) == ("search", "is:fav", "")
+    assert custom["title"] == "Starred"

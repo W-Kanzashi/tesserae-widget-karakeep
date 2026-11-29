@@ -31,6 +31,11 @@ function errorMessage(data, t) {
     list_missing: t("err_list_missing", "This List no longer exists. Pick another one in this cell's options"),
     tag_unset: t("err_tag_unset", "Choose a Tag in this cell's options"),
     tag_missing: t("err_tag_missing", "This Tag no longer exists. Pick another one in this cell's options"),
+    feed_unset: t("err_feed_unset", "Choose a Feed in this cell's options"),
+    feed_missing: t("err_feed_missing", "This Feed no longer exists. Pick another one in this cell's options"),
+    feed_unsearchable: t("err_feed_unsearchable", "Karakeep can't search a Feed whose name contains a double quote. Rename the Feed in Karakeep"),
+    query_unset: t("err_query_unset", "Type a Search Query in this cell's options"),
+    search_unavailable: t("err_search_unavailable", "Search isn't available on this Karakeep (is Meilisearch configured?)"),
     unreachable: t("err_unreachable", "Can't reach Karakeep"),
     unauthorized: t("err_unauthorized", "API key rejected"),
     forbidden: t("err_forbidden", "API key lacks a required scope"),
@@ -41,17 +46,22 @@ function errorMessage(data, t) {
   return known[data.error_code] || String(data.error);
 }
 
-// Header: the Title option if set, else the Source's name ("Favourites", the List name, "#tag").
+// Header: the Title option if set, else the Source's name ("Favourites", the List name, "#tag",
+// "Feed: <name>" / "All feeds", the Search Query itself).
 function header(data, t) {
   if (data.title) return String(data.title);
   const name = String(data.source_name ?? "");
   if (data.source === "favourites") return t("source_favourites", "Favourites");
   if (data.source === "list" && name) return name;
   if (data.source === "tag" && name) return `#${name}`;
+  if (data.source === "feed") {
+    return name ? t("source_feed", "Feed: {name}").replace("{name}", () => name) : t("source_all_feeds", "All feeds");
+  }
+  if (data.source === "search" && name) return name;
   return t("source_all", "Bookmarks");
 }
 
-const SOURCE_ICONS = { favourites: "star", list: "list-bullets", tag: "tag" };
+const SOURCE_ICONS = { favourites: "star", list: "list-bullets", tag: "tag", feed: "rss", search: "magnifying-glass" };
 
 // Drop trailing rows until the list fits the cell (the shell clips but never trims).
 function fitRows(shadow) {

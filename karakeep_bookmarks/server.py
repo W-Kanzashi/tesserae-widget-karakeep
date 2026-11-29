@@ -2,14 +2,15 @@
 
 ``fetch()`` resolves the cell's Instance through ``karakeep_core`` (via the live
 plugin registry; this plugin never stores credentials), maps the cell's Source
-(All, Favourites, a List, a Tag; see ``_SOURCE_REQUESTS``) to a Karakeep request
-for the newest Bookmarks and returns a render payload for ``client.js``. It never
+(All, Favourites, a List, a Tag, a Feed or "All feeds", a Search Query; see
+``_SOURCE_REQUESTS``) to a Karakeep request for the newest Bookmarks and returns a render payload for ``client.js``. It never
 raises. The payload carries codes and raw values only (the server has no
 locale); ``client.js`` translates and formats them.
 
 Payload (list):
-    {"source": "all" | "favourites" | "list" | "tag",
-     "source_name": "<List/tag name; empty for All/Favourites>",
+    {"source": "all" | "favourites" | "list" | "tag" | "feed" | "search",
+     "source_name": "<List/tag/Feed name, the Search Query; empty for All,
+                     Favourites and All feeds>",
      "title": "<Title option, stripped; empty = header from the Source>",
      "instance": "<Instance name>",
      "items": [{"id", "title", "domain", "type", "created_at"}]}
@@ -18,7 +19,8 @@ Payload (list):
 Payload (failure):
     {"error": "<English fallback>", "error_code": "<code>"}
     codes: core_missing, not_configured, instance_missing, list_unset,
-    list_missing, tag_unset, tag_missing, and the core client's
+    list_missing, tag_unset, tag_missing, feed_unset, feed_missing,
+    feed_unsearchable, query_unset, search_unavailable, and the core client's
     error kinds (unreachable, unauthorized, forbidden, not_found, other).
 """
 from __future__ import annotations
@@ -120,8 +122,9 @@ def _bookmarks(client, plan: dict) -> list[dict[str, Any]]:
 # Each Source maps the cell's options to one Karakeep listing request:
 # ``plan(core, client, options) -> {"path", "params"?, "name"?}`` or an error
 # payload; it may raise ``core.KarakeepError``.
-# ``name`` is the Source's display name for the header (List name, tag name);
-# All/Favourites have none (client.js translates them). Options that belong to
+# ``name`` is the Source's display name for the header (List/tag/Feed name, the
+# Search Query); All/Favourites/All feeds have none (client.js translates them).
+# ``paged: True`` marks a search plan (numeric offset cursor, see ``_bookmarks``). Options that belong to
 # other Sources are ignored (``show_if`` keeps hidden values).
 
 def _plan_all(core, client, options: dict) -> dict:
@@ -178,7 +181,7 @@ def _plan_feed(core, client, options: dict) -> dict:
         return _error("feed_missing", "This Feed no longer exists. Pick another one in this cell's options.")
     name = str(found.get("name") or "")
     if '"' in name:  # the query language can't escape a quote inside feed:"…"
-        return _error("feed_unsearchable", "Karakeep can't search a Feed whose name contains \". Rename the Feed in Karakeep.")
+        return _error("feed_unsearchable", "Karakeep can't search a Feed whose name contains a double quote. Rename the Feed in Karakeep.")
     return _search_plan(f'feed:"{name}"', name)
 
 
