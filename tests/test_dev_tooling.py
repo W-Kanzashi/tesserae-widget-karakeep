@@ -52,6 +52,8 @@ def test_integration_tests_are_skipped_when_only_one_variable_is_set(fake_karake
 
 
 def test_integration_tests_run_against_the_instance_the_variables_name(fake_karakeep):
+    for name in ("lists", "tags", "feeds"):  # the dropdown tests read these
+        fake_karakeep.route(f"/api/v1/{name}", fixture_name=f"GET_{name}")
     r = _pytest(INTEGRATION, KARAKEEP_URL=fake_karakeep.base_url, KARAKEEP_API_KEY=GOOD_KEY)
 
     assert r.returncode == 0, r.stdout + r.stderr
