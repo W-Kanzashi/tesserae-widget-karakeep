@@ -201,3 +201,12 @@ def test_a_declared_locale_without_its_strings_file_is_rejected(tmp_path):
     (copy / "strings" / "xx.json").unlink()
     out = _validate(copy / "plugin.json")
     assert out.returncode == 1 and "xx.json" in out.stdout
+
+
+def test_readme_explains_how_to_contribute_a_translation():
+    readme = (ROOT / "README.md").read_text(encoding="utf-8")
+    section = readme.partition("\n## Translations\n")[2].partition("\n## ")[0]
+    assert section, "README has no '## Translations' section"
+    for needle in ("karakeep_bookmarks/strings/", "en.json", '"locales"', "test_i18n_contract.py",
+                   "karakeep_core", "Intl"):
+        assert needle in section, needle
