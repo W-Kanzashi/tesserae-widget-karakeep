@@ -2,14 +2,15 @@
 
 ``fetch()`` resolves the cell's Instance through ``karakeep_core`` (via the live
 plugin registry; this plugin never stores credentials), maps the cell's Source
-(All, Favourites, a List, a Tag; see ``_SOURCE_REQUESTS``) to a Karakeep request
-for the newest Bookmarks and returns a render payload for ``client.js``. It never
-raises. The payload carries codes and raw values only (the server has no
+(All, Favourites, a List, a Tag, a Feed or "All feeds", a Search Query; see
+``_SOURCE_REQUESTS``) to a Karakeep request for the newest Bookmarks and returns
+a render payload for ``client.js``. It never raises. The payload carries codes and raw values only (the server has no
 locale); ``client.js`` translates and formats them.
 
 Payload (list):
-    {"source": "all" | "favourites" | "list" | "tag",
-     "source_name": "<List/tag name; empty for All/Favourites>",
+    {"source": "all" | "favourites" | "list" | "tag" | "feed" | "search",
+     "source_name": "<List/tag/Feed name, the Search Query; empty for All,
+                     Favourites and All feeds>",
      "title": "<Title option, stripped; empty = header from the Source>",
      "instance": "<Instance name>",
      "items": [{"id", "title", "domain", "type", "created_at"}]}
@@ -20,7 +21,8 @@ Payload (demo, before any Instance exists; no network calls):
 Payload (failure):
     {"error": "<English fallback>", "error_code": "<code>"}
     codes: core_missing, instance_missing, list_unset,
-    list_missing, tag_unset, tag_missing, and the core client's
+    list_missing, tag_unset, tag_missing, feed_unset, feed_missing,
+    feed_unsearchable, query_unset, search_unavailable, and the core client's
     error kinds (unreachable, unauthorized, forbidden, not_found, other).
 """
 from __future__ import annotations
@@ -76,12 +78,17 @@ def fetch(options: dict, settings: dict, *, ctx: dict) -> dict:
         plan = _SOURCE_REQUESTS[source](core, client, options)
         if "error_code" in plan:
             return plan
-        body = client.get_json(plan["path"], {**plan.get("params", {}), **BASE_PARAMS})
+        try:
+            bookmarks = _bookmarks(client, plan)
+        except core.KarakeepError as err:
+            # Karakeep without Meilisearch fails every search with a (masked) 500.
+            if plan.get("paged") and err.status == 500:
+                return _error("search_unavailable",
+                              "Search isn't available on this Karakeep (is Meilisearch configured?).")
+            raise
     except core.KarakeepError as err:
         return _error(err.kind, err.message)
 
-    raw = body.get("bookmarks") if isinstance(body, dict) else None
-    bookmarks = [b for b in raw if isinstance(b, dict)] if isinstance(raw, list) else []
     bookmarks.sort(key=lambda b: str(b.get("createdAt") or ""), reverse=True)
     return {
         "source": source,
@@ -92,12 +99,35 @@ def fetch(options: dict, settings: dict, *, ctx: dict) -> dict:
     }
 
 
+SEARCH_PAGE_BUDGET = 2  # search pages per fetch: ≤4 s each keeps a cell ≈8 s, inside the 12 s hydration budget
+
+
+def _bookmarks(client, plan: dict) -> list[dict[str, Any]]:
+    """The plan's Bookmarks. A search plan (``"paged"``) follows the numeric offset
+    cursor until it has a full page of rows; offsets can shift between requests,
+    so rows are de-duplicated by id."""
+    params = {**plan.get("params", {}), **BASE_PARAMS}
+    rows: dict[str, dict[str, Any]] = {}
+    for _ in range(SEARCH_PAGE_BUDGET if plan.get("paged") else 1):
+        body = client.get_json(plan["path"], params)
+        raw = body.get("bookmarks") if isinstance(body, dict) else None
+        for b in raw if isinstance(raw, list) else []:
+            if isinstance(b, dict):
+                rows.setdefault(str(b.get("id") or len(rows)), b)
+        cursor = body.get("nextCursor") if isinstance(body, dict) else None
+        if not cursor or len(rows) >= DEFAULT_MAX_ITEMS:
+            break
+        params = {**params, "cursor": str(cursor)}
+    return list(rows.values())
+
+
 # --------------------------------------------------------------------------- Sources
 # Each Source maps the cell's options to one Karakeep listing request:
 # ``plan(core, client, options) -> {"path", "params"?, "name"?}`` or an error
 # payload; it may raise ``core.KarakeepError``.
-# ``name`` is the Source's display name for the header (List name, tag name);
-# All/Favourites have none (client.js translates them). Options that belong to
+# ``name`` is the Source's display name for the header (List/tag/Feed name, the
+# Search Query); All/Favourites/All feeds have none (client.js translates them).
+# ``paged: True`` marks a search plan (numeric offset cursor, see ``_bookmarks``). Options that belong to
 # other Sources are ignored (``show_if`` keeps hidden values).
 
 def _plan_all(core, client, options: dict) -> dict:
@@ -136,11 +166,47 @@ def _plan_collection(core, client, kind: str, wanted: Any) -> dict:
     return {"path": f"/{kind}s/{quoted}/bookmarks", "name": name}
 
 
+def _plan_feed(core, client, options: dict) -> dict:
+    """A Feed Source: Karakeep has no feed listing, only search ``feed:"<name>"``.
+
+    The cell stores the Feed id; its current name comes from ``GET /feeds`` so a
+    renamed Feed keeps working.
+    """
+    wanted = str(options.get("feed_id") or "")
+    if not wanted:
+        return _error("feed_unset", "Choose a Feed in this cell's options.")
+    if wanted == core.ALL_FEEDS:
+        return _search_plan("source:rss", "")  # every Feed Bookmark (Karakeep ≥ 0.31)
+    feeds = client.get_json("/feeds")
+    items = feeds.get("feeds") if isinstance(feeds, dict) else None
+    found = next((f for f in items or [] if isinstance(f, dict) and str(f.get("id")) == wanted), None)
+    if found is None:
+        return _error("feed_missing", "This Feed no longer exists. Pick another one in this cell's options.")
+    name = str(found.get("name") or "")
+    if '"' in name:  # the query language can't escape a quote inside feed:"…"
+        return _error("feed_unsearchable", "Karakeep can't search a Feed whose name contains a double quote. Rename the Feed in Karakeep.")
+    return _search_plan(f'feed:"{name}"', name)
+
+
+def _plan_search(core, client, options: dict) -> dict:
+    """A Search Query Source: the user's query, in Karakeep's query language, verbatim."""
+    query = str(options.get("query") or "")
+    if not query.strip():
+        return _error("query_unset", "Type a Search Query in this cell's options.")
+    return _search_plan(query, query.strip())
+
+
+def _search_plan(query: str, name: str) -> dict:
+    return {"path": "/bookmarks/search", "params": {"q": query}, "name": name, "paged": True}
+
+
 _SOURCE_REQUESTS = {
     "all": _plan_all,
     "favourites": _plan_favourites,
     "list": _plan_list,
     "tag": _plan_tag,
+    "feed": _plan_feed,
+    "search": _plan_search,
 }
 
 

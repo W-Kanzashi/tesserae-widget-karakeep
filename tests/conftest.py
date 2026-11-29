@@ -111,7 +111,9 @@ class _Handler(BaseHTTPRequestHandler):
             "auth": self.headers.get("Authorization"),
             "user_agent": self.headers.get("User-Agent"),
         })
-        route = self.server.routes.get(parsed.path)
+        query = dict(urllib.parse.parse_qsl(parsed.query, keep_blank_values=True))
+        route = next((r for match, r in self.server.query_routes.get(parsed.path, [])
+                      if match.items() <= query.items()), self.server.routes.get(parsed.path))
         if self.headers.get("Authorization") != f"Bearer {self.server.api_key}":
             status, body, ctype, delay = 401, "Unauthorized", "text/plain", 0.0
         elif route is None:
@@ -143,21 +145,30 @@ class FakeKarakeep(ThreadingHTTPServer):
         super().__init__(("127.0.0.1", 0), _Handler)
         self.requests: list[dict[str, Any]] = []
         self.routes: dict[str, tuple[int, str, str, float]] = {}
+        self.query_routes: dict[str, list[tuple[dict[str, str], tuple[int, str, str, float]]]] = {}
         self.api_key = GOOD_KEY
         self.base_url = f"http://127.0.0.1:{self.server_address[1]}"
 
     def route(self, path: str, body: Any = None, *, fixture_name: str | None = None,
-              status: int = 200, text: str | None = None, delay: float = 0.0) -> None:
+              status: int = 200, text: str | None = None, delay: float = 0.0,
+              query: dict[str, str] | None = None) -> None:
         """Serve ``path`` (no query string, e.g. ``/api/v1/bookmarks``).
 
         Give either a JSON-able ``body``, a ``fixture_name`` from tests/fixtures, or a
         plain ``text`` body (served as text/plain, like Karakeep's error bodies).
+        With ``query``, serve this only to requests whose query string contains
+        those parameters (e.g. ``{"cursor": "2"}`` for a later page); otherwise
+        the plain route for ``path`` answers.
         """
         if text is not None:
-            self.routes[path] = (status, text, "text/plain", delay)
+            response = (status, text, "text/plain", delay)
         else:
             payload = fixture(fixture_name) if fixture_name else body
-            self.routes[path] = (status, json.dumps(payload), "application/json", delay)
+            response = (status, json.dumps(payload), "application/json", delay)
+        if query:
+            self.query_routes.setdefault(path, []).insert(0, (dict(query), response))
+        else:
+            self.routes[path] = response
 
 
 @pytest.fixture

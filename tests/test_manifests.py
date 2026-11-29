@@ -49,3 +49,13 @@ def test_every_widget_locale_has_a_flat_strings_file_english_first():
     for tag in widget["locales"]:
         strings = json.loads((ROOT / "karakeep_bookmarks" / "strings" / f"{tag}.json").read_text())
         assert strings and all(isinstance(k, str) and isinstance(v, str) for k, v in strings.items())
+
+
+def test_feed_and_search_query_sources_are_offered_with_their_own_options():
+    options = {o["name"]: o for o in _manifest("karakeep_bookmarks")["cell_options"]}
+    assert {"feed", "search"} <= {c["value"] for c in options["source"]["choices"]}
+    assert options["feed_id"]["type"] == "select"
+    assert options["feed_id"]["choices_from"] == "feeds"
+    assert options["feed_id"]["show_if"] == {"source": "feed"}
+    assert options["query"]["type"] == "string"
+    assert options["query"]["show_if"] == {"source": "search"}

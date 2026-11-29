@@ -20,7 +20,7 @@ helpers (`_row`, `_load`, …), so refactors don't break them.
 | `host.fetch(options, ctx=None, settings=None)` | Calls `karakeep_bookmarks.fetch()` inside an app context with a realistic `ctx` (md cell, the widget's `data_dir`); asserts the payload is JSON-serialisable. Override e.g. `ctx={"cell_w": 180, "cell_h": 180, "fresh": True}`. |
 | `host.registry.plugins.pop("karakeep_core")` | Simulates the core being missing/disabled. |
 | `fake_karakeep` | A stdlib HTTP server on `127.0.0.1` impersonating one Karakeep Instance. `.base_url`; only `Authorization: Bearer good-key` passes (else 401 `Unauthorized`, text/plain like real Karakeep); unknown paths → 404. By default `/api/v1/bookmarks` serves `fixtures/GET_bookmarks_page1.json`. |
-| `fake_karakeep.route(path, body=None, *, fixture_name=None, status=200, text=None, delay=0.0)` | Serve a path (no query string): a JSON `body`, a fixture by name, or a plain-text error `text`; `delay` seconds for timeout tests. |
+| `fake_karakeep.route(path, body=None, *, fixture_name=None, status=200, text=None, delay=0.0, query=None)` | Serve a path (no query string): a JSON `body`, a fixture by name, or a plain-text error `text`; `delay` seconds for timeout tests. `query={"cursor": "2"}` serves it only to requests carrying those parameters (later pages). |
 | `fake_karakeep.requests` | Every request received: `{"method", "path", "query" (dict), "raw_path", "auth", "user_agent"}`. |
 | `fixture(name)` | Parsed JSON from `fixtures/` (realistic v0.35 responses; every Bookmark Type, lists, tags, feeds, search, pagination). |
 

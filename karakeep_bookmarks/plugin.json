@@ -54,6 +54,14 @@
         {
           "value": "tag",
           "label": "Tag"
+        },
+        {
+          "value": "feed",
+          "label": "Feed"
+        },
+        {
+          "value": "search",
+          "label": "Search Query"
         }
       ],
       "help": "Which Bookmarks this cell shows."
@@ -79,6 +87,28 @@
         "source": "tag"
       },
       "help": "Choices come from the selected Instance. After changing the Instance, save and reopen this cell to refresh them."
+    },
+    {
+      "name": "feed_id",
+      "type": "select",
+      "label": "Feed",
+      "choices_from": "feeds",
+      "default": "__all__",
+      "show_if": {
+        "source": "feed"
+      },
+      "help": "A Feed, or All feeds. Choices come from the selected Instance. After changing the Instance, save and reopen this cell to refresh them."
+    },
+    {
+      "name": "query",
+      "type": "string",
+      "label": "Search Query",
+      "default": "",
+      "placeholder": "#rust is:fav",
+      "show_if": {
+        "source": "search"
+      },
+      "help": "Anything in Karakeep's search query language, sent as typed. Feed and Search Query Sources need search (Meilisearch) on the Karakeep server."
     },
     {
       "name": "title",
