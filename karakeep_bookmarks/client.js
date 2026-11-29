@@ -22,6 +22,15 @@ function ago(iso, locale) {
   return rtf.format(Math.round(s / (365 * 86400)), "year");
 }
 
+// "2h" / "3d": the age of a stale payload, compact, in the panel's locale (Intl units).
+function staleAge(seconds, locale) {
+  const s = Math.max(0, Number(seconds) || 0);
+  const [n, unit] = s < 3600 ? [Math.max(1, Math.round(s / 60)), "minute"]
+    : s < 86400 ? [Math.round(s / 3600), "hour"]
+    : [Math.round(s / 86400), "day"];
+  return new Intl.NumberFormat(locale, { style: "unit", unit, unitDisplay: "narrow" }).format(n);
+}
+
 function errorMessage(data, t) {
   const known = {
     core_missing: t("err_core_missing", "Karakeep Core is not installed or is disabled"),
@@ -107,9 +116,12 @@ export default function render(shadow, ctx) {
   }).join("");
 
   // Demo Bookmarks (no Instance yet): a small hint saying what to do next.
+  // Stale (Karakeep failed, last good data shown): "stale · 2h", the reason as a tooltip.
   const meta = data.demo
     ? `<span class="w-title-meta" title="${esc(t("not_configured_help", "Add a Karakeep Instance under Plugins → Karakeep Core"))}">${esc(t("not_configured", "not configured"))}</span>`
-    : "";
+    : data.stale
+      ? `<span class="w-title-meta" title="${esc(errorMessage({ error_code: data.stale.error_code, error: "" }, t))}">${esc(t("stale", "stale"))} · ${esc(staleAge(data.stale.age_s, locale))}</span>`
+      : "";
 
   shadow.innerHTML = shell(SOURCE_ICONS[data.source] || "bookmarks-simple", header(data, t),
     rows

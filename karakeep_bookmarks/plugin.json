@@ -88,6 +88,32 @@
       "advanced": true,
       "placeholder": "Source name",
       "help": "Header text. Leave blank to use the Source's name."
+    },
+    {
+      "name": "refresh",
+      "type": "select",
+      "label": "Refresh",
+      "default": "dashboard",
+      "advanced": true,
+      "choices": [
+        {
+          "value": "dashboard",
+          "label": "With dashboard"
+        },
+        {
+          "value": "5",
+          "label": "5 minutes"
+        },
+        {
+          "value": "15",
+          "label": "15 minutes"
+        },
+        {
+          "value": "60",
+          "label": "60 minutes"
+        }
+      ],
+      "help": "How often Karakeep is asked for new Bookmarks. With dashboard = on every refresh of the dashboard. The last good result is always kept and shown, marked stale, if Karakeep can't be reached."
     }
   ]
 }

@@ -8,6 +8,7 @@
   "domain_pdf": "PDF",
   "not_configured": "not configured",
   "not_configured_help": "Add a Karakeep Instance under Plugins → Karakeep Core",
+  "stale": "stale",
   "err_core_missing": "Karakeep Core is not installed or is disabled",
   "err_instance_missing": "This Karakeep Instance no longer exists",
   "err_list_unset": "Choose a List in this cell's options",
@@ -29,5 +30,7 @@
   "cell_options.tag_id.help": "Choices come from the selected Instance. After changing the Instance, save and reopen this cell to refresh them.",
   "cell_options.title.label": "Title",
   "cell_options.title.help": "Header text. Leave blank to use the Source's name.",
-  "cell_options.title.placeholder": "Source name"
+  "cell_options.title.placeholder": "Source name",
+  "cell_options.refresh.label": "Refresh",
+  "cell_options.refresh.help": "How often Karakeep is asked for new Bookmarks. With dashboard = on every refresh of the dashboard. The last good result is always kept and shown, marked stale, if Karakeep can't be reached."
 }

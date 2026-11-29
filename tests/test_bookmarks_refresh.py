@@ -139,3 +139,12 @@ def test_a_timed_out_fetch_serves_the_last_good_bookmarks_marked_stale(host, fak
 
     assert out["items"] == good["items"]
     assert out["stale"]["error_code"] == "unreachable"
+
+
+def test_refresh_is_an_advanced_option_defaulting_to_with_dashboard(host):
+    (opt,) = [o for o in host.registry.get("karakeep_bookmarks").manifest["cell_options"]
+              if o["name"] == "refresh"]
+    assert opt["type"] == "select" and opt.get("advanced") is True
+    assert opt["default"] == "dashboard"
+    assert [(c["value"], c["label"]) for c in opt["choices"]] == [
+        ("dashboard", "With dashboard"), ("5", "5 minutes"), ("15", "15 minutes"), ("60", "60 minutes")]
