@@ -216,8 +216,9 @@ class Filters:
     def drops_rows_locally(self, plan: dict) -> bool:
         """Whether rows Karakeep returns for ``plan`` may still be dropped here
         (then pages are over-fetched at full size)."""
-        if plan.get("paged"):  # search: qualifiers pushed, only the Image/PDF split is local
+        if plan.get("paged") and self._can_push(plan):  # qualifiers pushed: only the Image/PDF split is local
             return self.types is not None and len(self.types & {"image", "pdf"}) == 1
+        # GET /bookmarks applies ``archived`` itself; Lists, Tags and unpushable searches don't.
         archived_local = not self.include_archived and plan["path"] != "/bookmarks"
         return archived_local or self.types is not None or self.since is not None
 
@@ -230,10 +231,16 @@ class Filters:
             params["archived"] = "false"
         return {**plan, "params": params}
 
+    @staticmethod
+    def _can_push(plan: dict) -> bool:
+        """Whether qualifiers can go in front of a search plan's query (not a
+        user-typed query with unbalanced parentheses)."""
+        return not plan.get("user_query") or _balanced_parens(plan["params"]["q"])
+
     def _search_query(self, plan: dict) -> str:
         query = plan["params"]["q"]
         user = plan.get("user_query", False)
-        if user and not _balanced_parens(query):
+        if not self._can_push(plan):
             return query  # push-down would change its meaning: filter locally only
         quals = [] if self.include_archived else ["-is:archived"]
         if self.since is not None:

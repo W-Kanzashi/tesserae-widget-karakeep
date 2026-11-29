@@ -305,6 +305,19 @@ def test_a_query_with_unbalanced_parentheses_is_sent_verbatim_and_filtered_local
     assert req["query"]["q"] == query
 
 
+@pytest.mark.parametrize("opts", [{"since": "30d"}, {"types": ["link"]}, {}],
+                         ids=["since", "types", "archived-hidden"])
+def test_a_query_with_unbalanced_parentheses_over_fetches_full_pages(host, fake_karakeep, opts):
+    # Nothing can be pushed into such a query, so every filter (hiding archived
+    # included) drops rows locally: ask for Karakeep's largest page, not Max items.
+    _serve_search(fake_karakeep, MIXED)
+    host.add_instance("Home", fake_karakeep.base_url)
+
+    host.fetch({"source": "search", "query": "(#rust or #go", "max_items": 7, **opts})
+
+    assert fake_karakeep.requests[0]["query"]["limit"] == "100"
+
+
 def test_search_results_are_re_filtered_locally(host, fake_karakeep):
     # v0.32–0.34 mis-lex words starting with and/or, so Karakeep may ignore pushed qualifiers.
     _serve_search(fake_karakeep, MIXED)
