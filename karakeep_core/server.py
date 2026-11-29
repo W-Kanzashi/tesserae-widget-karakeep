@@ -49,7 +49,7 @@ import urllib.request
 from pathlib import Path
 from typing import Any
 
-from flask import Blueprint, current_app, flash, redirect, render_template, request, url_for
+from flask import Blueprint, abort, current_app, flash, redirect, render_template, request, url_for
 from werkzeug.wrappers import Response
 
 PLUGIN_ID = "karakeep_core"
@@ -216,4 +216,36 @@ def blueprint() -> Blueprint:
         flash(f"Added Instance '{name}'.", "ok")
         return redirect(url_for("karakeep_core_admin.index"))
 
+    @bp.post("/instances/<instance_id>")
+    def update(instance_id: str) -> Response:
+        items = _load()
+        item = _find(items, instance_id)
+        name = (request.form.get("name") or "").strip()
+        base_url = (request.form.get("base_url") or "").strip()
+        api_key = (request.form.get("api_key") or "").strip()
+        if not (name and base_url):
+            flash("Name and base URL are required.", "warn")
+            return redirect(url_for("karakeep_core_admin.index"))
+        item.update(name=name, base_url=base_url)
+        if api_key:  # blank keeps the stored key, so the form never echoes it
+            item["api_key"] = api_key
+        _save(items)
+        flash(f"Saved Instance '{name}'.", "ok")
+        return redirect(url_for("karakeep_core_admin.index"))
+
+    @bp.post("/instances/<instance_id>/delete")
+    def delete(instance_id: str) -> Response:
+        items = _load()
+        item = _find(items, instance_id)
+        _save([i for i in items if i is not item])
+        flash(f"Removed Instance '{item.get('name') or instance_id}'.", "ok")
+        return redirect(url_for("karakeep_core_admin.index"))
+
     return bp
+
+
+def _find(items: list[dict[str, Any]], instance_id: str) -> dict[str, Any]:
+    for item in items:
+        if item["id"] == instance_id:
+            return item
+    abort(404)

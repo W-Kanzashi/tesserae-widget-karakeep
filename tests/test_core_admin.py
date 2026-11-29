@@ -70,3 +70,47 @@ def test_get_instance_returns_credentials_server_side_only(host):
         core = _core(host).server_module
         assert core.get_instance(iid)["api_key"] == "k1"
         assert core.get_instance("nope") is None
+
+
+# --------------------------------------------------------------------------- edit / rename / delete
+
+def test_renaming_an_instance_keeps_its_id_key_and_cells_working(host, fake_karakeep):
+    iid = host.add_instance("Home", fake_karakeep.base_url)
+
+    r = host.client.post(f"/plugins/karakeep_core/instances/{iid}",
+                         data={"name": "Living room", "base_url": fake_karakeep.base_url, "api_key": ""})
+
+    assert r.status_code == 302
+    with host.app.app_context():
+        assert _core(host).server_module.list_instances() == [
+            {"id": iid, "name": "Living room", "base_url": fake_karakeep.base_url}]
+    out = host.fetch({"instance": iid})  # blank key on edit kept the stored good-key
+    assert out["instance"] == "Living room"
+    assert "error_code" not in out
+
+
+def test_a_new_key_on_edit_replaces_the_stored_one(host):
+    iid = host.add_instance("Home", "http://h", "old-key")
+    host.client.post(f"/plugins/karakeep_core/instances/{iid}",
+                     data={"name": "Home", "base_url": "http://h", "api_key": "new-key"})
+    with host.app.app_context():
+        assert _core(host).server_module.get_instance(iid)["api_key"] == "new-key"
+
+
+def test_deleting_an_instance_leaves_the_others_and_breaks_its_cells_explicitly(host, fake_karakeep):
+    home = host.add_instance("Home", fake_karakeep.base_url)
+    work = host.add_instance("Work", fake_karakeep.base_url)
+
+    r = host.client.post(f"/plugins/karakeep_core/instances/{home}/delete")
+
+    assert r.status_code == 302
+    with host.app.app_context():
+        assert [i["id"] for i in _core(host).server_module.list_instances()] == [work]
+    assert host.fetch({"instance": home})["error_code"] == "instance_missing"
+    assert host.fetch({"instance": work})["instance"] == "Work"
+
+
+def test_editing_or_deleting_an_unknown_instance_is_404(host):
+    assert host.client.post("/plugins/karakeep_core/instances/nope",
+                            data={"name": "x", "base_url": "http://h"}).status_code == 404
+    assert host.client.post("/plugins/karakeep_core/instances/nope/delete").status_code == 404
