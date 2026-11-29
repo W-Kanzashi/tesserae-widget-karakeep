@@ -1,0 +1,39 @@
+{% extends "_base.html" %}
+{% from "_components.html" import card_head, button, empty_state %}
+{% block title %}Karakeep Instances, Tesserae{% endblock %}
+{% block main %}
+<div class="page-head"><h1><i class="ph-bold ph-bookmarks-simple" aria-hidden="true"></i> Karakeep Instances</h1></div>
+
+<section class="card">
+  {{ card_head('Instances', icon_name='list-bullets', level=2) }}
+  {% if instances %}
+  <ul class="kk-instances">
+    {% for i in instances %}
+    <li><strong>{{ i.name }}</strong> <span class="kk-url">{{ i.base_url }}</span></li>
+    {% endfor %}
+  </ul>
+  {% else %}
+  {{ empty_state('bookmarks-simple', 'No Instances yet', blurb='Add your Karakeep below; every Karakeep widget can then use it.') }}
+  {% endif %}
+</section>
+
+<section class="card">
+  {{ card_head('Add Instance', icon_name='plus-circle', level=2) }}
+  <form method="post" action="{{ url_for('karakeep_core_admin.create') }}" class="form">
+    <div class="field"><label for="kk-name">Name</label>
+      <input id="kk-name" name="name" required placeholder="Home"></div>
+    <div class="field"><label for="kk-url">Base URL</label>
+      <input id="kk-url" name="base_url" required placeholder="http://192.168.1.20:3000 or https://cloud.karakeep.com"></div>
+    <div class="field"><label for="kk-key">API Key</label>
+      <input id="kk-key" name="api_key" type="password" autocomplete="off" required>
+      <p class="kk-help">In Karakeep: Settings → API keys → Create API key → “Limited scopes”, Read for
+        Bookmarks, Lists, Tags, Feeds and Attachments. The key is stored on this Tesserae server and never shown again.</p></div>
+    <div class="actions">{{ button('Add Instance', icon='plus') }}</div>
+  </form>
+</section>
+<style>
+  .kk-instances { list-style: none; padding: 0; margin: 0; }
+  .kk-instances li { padding: var(--t-space-2, .5rem) 0; border-bottom: 1px solid var(--t-border); }
+  .kk-url, .kk-help { color: var(--t-fg-soft); }
+</style>
+{% endblock %}

@@ -15,3 +15,4 @@ AGENTS.md export-ignore
 CLAUDE.md export-ignore
 GLOSSARY.md export-ignore
 requirements-dev.txt export-ignore
+pytest.ini export-ignore
