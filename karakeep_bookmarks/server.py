@@ -91,7 +91,13 @@ def choices(name: str, options: dict | None = None) -> list[dict[str, Any]]:
 
 
 def fetch(options: dict, settings: dict, *, ctx: dict) -> dict:
-    started = time.monotonic()
+    try:
+        return _fetch(options, ctx, time.monotonic())
+    except Exception:  # noqa: BLE001 - last resort: fetch() never raises (a broken core, junk options)
+        return _error("other", "Something went wrong loading this cell.")
+
+
+def _fetch(options: dict, ctx: dict, started: float) -> dict:
     core = _core()
     if core is None:
         return _error("core_missing", "Karakeep Core is not installed or is disabled.")
@@ -191,6 +197,8 @@ class Filters:
         raw = options.get("types")
         if isinstance(raw, str):  # hand-written/MCP cells may hold "pdf, note"
             raw = raw.split(",")
+        elif not isinstance(raw, (list, tuple, set, frozenset)):
+            raw = []  # junk (a number, true, an object): every Bookmark Type
         types = frozenset(str(t).strip().lower() for t in raw or [] if str(t).strip().lower() in BOOKMARK_TYPES)
         archived = options.get("include_archived")
         if isinstance(archived, str):

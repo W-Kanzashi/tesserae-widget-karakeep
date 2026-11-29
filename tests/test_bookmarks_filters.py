@@ -171,6 +171,17 @@ def test_types_accept_a_comma_separated_string_from_hand_written_cells(host, fak
     assert ids(host.fetch({"types": "pdf, note"})) == ["note-old", "pdf-older"]
 
 
+@pytest.mark.parametrize("junk", [5, 3.5, True, None, {"pdf": 1}])
+def test_junk_types_in_a_hand_written_cell_never_break_the_render(host, fake_karakeep, junk):
+    fake_karakeep.route("/api/v1/bookmarks", MIXED)
+    host.add_instance("Home", fake_karakeep.base_url)
+
+    out = host.fetch({"types": junk})
+
+    assert "error" not in out, out
+    assert "items" in out
+
+
 def test_max_items_defaults_to_20(host, fake_karakeep):
     many = page(*(bm(f"b{n:02}", hours_ago=n + 1) for n in range(30)))
     fake_karakeep.route("/api/v1/bookmarks", many)

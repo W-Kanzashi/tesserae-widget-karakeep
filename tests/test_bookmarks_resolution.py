@@ -41,3 +41,17 @@ def test_cell_whose_instance_was_removed_shows_an_error_not_the_remaining_instan
     assert out["error"] == "This Karakeep Instance no longer exists."
     assert "items" not in out
     assert fake_karakeep.requests == []
+
+
+def test_an_unexpected_core_failure_is_an_error_card_not_a_crash(host, fake_karakeep, monkeypatch):
+    host.add_instance("Home", fake_karakeep.base_url)
+
+    def broken(*args, **kwargs):
+        raise RuntimeError("disk on fire")
+
+    monkeypatch.setattr(host.registry.get("karakeep_core").server_module, "list_instances", broken)
+
+    out = host.fetch({})
+
+    assert out["error_code"] == "other"
+    assert out["error"]
