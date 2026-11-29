@@ -133,11 +133,38 @@ def _plan_collection(core, client, kind: str, wanted: Any) -> dict:
     return {"path": f"/{kind}s/{quoted}/bookmarks", "name": name}
 
 
+def _plan_feed(core, client, options: dict) -> dict:
+    """A Feed Source: Karakeep has no feed listing, only search ``feed:"<name>"``.
+
+    The cell stores the Feed id; its current name comes from ``GET /feeds`` so a
+    renamed Feed keeps working.
+    """
+    wanted = str(options.get("feed_id") or "")
+    if not wanted:
+        return _error("feed_unset", "Choose a Feed in this cell's options.")
+    if wanted == core.ALL_FEEDS:
+        return _search_plan("source:rss", "")  # every Feed Bookmark (Karakeep ≥ 0.31)
+    feeds = client.get_json("/feeds")
+    items = feeds.get("feeds") if isinstance(feeds, dict) else None
+    found = next((f for f in items or [] if isinstance(f, dict) and str(f.get("id")) == wanted), None)
+    if found is None:
+        return _error("feed_missing", "This Feed no longer exists. Pick another one in this cell's options.")
+    name = str(found.get("name") or "")
+    if '"' in name:  # the query language can't escape a quote inside feed:"…"
+        return _error("feed_unsearchable", "Karakeep can't search a Feed whose name contains \". Rename the Feed in Karakeep.")
+    return _search_plan(f'feed:"{name}"', name)
+
+
+def _search_plan(query: str, name: str) -> dict:
+    return {"path": "/bookmarks/search", "params": {"q": query}, "name": name}
+
+
 _SOURCE_REQUESTS = {
     "all": _plan_all,
     "favourites": _plan_favourites,
     "list": _plan_list,
     "tag": _plan_tag,
+    "feed": _plan_feed,
 }
 
 
