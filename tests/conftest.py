@@ -112,7 +112,8 @@ class _Handler(BaseHTTPRequestHandler):
             "user_agent": self.headers.get("User-Agent"),
         })
         route = self.server.routes.get(parsed.path)
-        if self.headers.get("Authorization") != f"Bearer {self.server.api_key}":
+        if self.server.api_key is not None and \
+                self.headers.get("Authorization") != f"Bearer {self.server.api_key}":
             status, body, ctype, delay = 401, "Unauthorized", "text/plain", 0.0
         elif route is None:
             status, body, ctype, delay = 404, "404 Not Found", "text/plain", 0.0
@@ -120,7 +121,7 @@ class _Handler(BaseHTTPRequestHandler):
             status, body, ctype, delay = route
         if delay:
             time.sleep(delay)
-        data = body.encode("utf-8")
+        data = body if isinstance(body, bytes) else body.encode("utf-8")
         try:
             self.send_response(status)
             self.send_header("Content-Type", ctype)
@@ -142,18 +143,22 @@ class FakeKarakeep(ThreadingHTTPServer):
     def __init__(self) -> None:
         super().__init__(("127.0.0.1", 0), _Handler)
         self.requests: list[dict[str, Any]] = []
-        self.routes: dict[str, tuple[int, str, str, float]] = {}
+        self.routes: dict[str, tuple[int, str | bytes, str, float]] = {}
         self.api_key = GOOD_KEY
         self.base_url = f"http://127.0.0.1:{self.server_address[1]}"
 
     def route(self, path: str, body: Any = None, *, fixture_name: str | None = None,
-              status: int = 200, text: str | None = None, delay: float = 0.0) -> None:
+              status: int = 200, text: str | None = None, delay: float = 0.0,
+              raw: bytes | None = None, content_type: str = "application/octet-stream") -> None:
         """Serve ``path`` (no query string, e.g. ``/api/v1/bookmarks``).
 
-        Give either a JSON-able ``body``, a ``fixture_name`` from tests/fixtures, or a
-        plain ``text`` body (served as text/plain, like Karakeep's error bodies).
+        Give either a JSON-able ``body``, a ``fixture_name`` from tests/fixtures, a
+        plain ``text`` body (served as text/plain, like Karakeep's error bodies), or
+        ``raw`` bytes served as ``content_type`` (images, assets).
         """
-        if text is not None:
+        if raw is not None:
+            self.routes[path] = (status, raw, content_type, delay)
+        elif text is not None:
             self.routes[path] = (status, text, "text/plain", delay)
         else:
             payload = fixture(fixture_name) if fixture_name else body
@@ -164,6 +169,19 @@ class FakeKarakeep(ThreadingHTTPServer):
 def fake_karakeep():
     srv = FakeKarakeep()
     srv.route("/api/v1/bookmarks", fixture_name="GET_bookmarks_page1")
+    thread = threading.Thread(target=srv.serve_forever, kwargs={"poll_interval": 0.02}, daemon=True)
+    thread.start()
+    yield srv
+    srv.shutdown()
+    srv.server_close()
+
+
+@pytest.fixture
+def remote_site():
+    """Some third-party web host (e.g. a page's og:image server): no auth required,
+    records requests like ``fake_karakeep`` so tests can check no API Key leaks to it."""
+    srv = FakeKarakeep()
+    srv.api_key = None
     thread = threading.Thread(target=srv.serve_forever, kwargs={"poll_interval": 0.02}, daemon=True)
     thread.start()
     yield srv
