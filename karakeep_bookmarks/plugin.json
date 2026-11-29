@@ -22,7 +22,8 @@
     "settings:plugin"
   ],
   "render": {
-    "needs_network": true
+    "needs_network": true,
+    "per_placement": true
   },
   "cell_options": [
     {
