@@ -13,6 +13,11 @@ widgets (``karakeep_feeds``, ``karakeep_stats``) reuse them:
   Never includes the API Key.
 - ``get_instance(instance_id)`` -> ``{"id", "name", "base_url", "api_key"}`` or
   ``None``. Server-side use only: never put the result in a render payload.
+- ``choices(name, options=None)`` -> dropdown rows ``{"value", "label"}`` for a
+  widget's ``choices_from`` key (widgets export their own ``choices`` and
+  delegate here). ``"instances"`` lists Instances, or one ``note: True`` hint row
+  when there are none; unknown names give ``[]``. ``options`` is the cell's
+  saved options (Tesserae ≥ 0.514) and may be empty.
 - ``client_for(instance, timeout=4.0)`` -> ``KarakeepClient`` for an Instance
   returned by ``get_instance``.
 - ``KarakeepClient(base_url, api_key, timeout=4.0)``: thin read-only client for
@@ -102,6 +107,15 @@ def get_instance(instance_id: str, data_dir: str | Path | None = None) -> dict[s
             return {"id": i["id"], "name": str(i.get("name") or i["id"]),
                     "base_url": str(i.get("base_url") or ""), "api_key": str(i.get("api_key") or "")}
     return None
+
+
+def choices(name: str, options: dict | None = None) -> list[dict[str, Any]]:
+    """Dropdown rows for widgets' ``choices_from`` keys. See module docstring."""
+    if name == "instances":
+        rows: list[dict[str, Any]] = [{"value": i["id"], "label": i["name"]} for i in list_instances()]
+        return rows or [{"value": "", "label": "Add a Karakeep Instance under Plugins → Karakeep Core.",
+                         "note": True}]
+    return []
 
 
 # --------------------------------------------------------------------------- HTTP client

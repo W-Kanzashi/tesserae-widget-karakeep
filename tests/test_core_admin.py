@@ -49,3 +49,24 @@ def test_admin_page_rejects_incomplete_instances(host):
     assert "required" in r.get_data(as_text=True)
     with host.app.app_context():
         assert _core(host).server_module.list_instances() == []
+
+
+def test_instance_dropdown_lists_instances_through_the_widget(host):
+    widget = host.registry.get("karakeep_bookmarks").server_module
+    with host.app.app_context():
+        empty = widget.choices("instances", options={})
+    assert len(empty) == 1 and empty[0]["note"] is True and empty[0]["value"] == ""
+
+    home = host.add_instance("Home", "http://h", "k1")
+    work = host.add_instance("Work", "http://w", "k2")
+    with host.app.app_context():
+        rows = widget.choices("instances")
+    assert rows == [{"value": home, "label": "Home"}, {"value": work, "label": "Work"}]
+
+
+def test_get_instance_returns_credentials_server_side_only(host):
+    iid = host.add_instance("Home", "http://h", "k1")
+    with host.app.app_context():
+        core = _core(host).server_module
+        assert core.get_instance(iid)["api_key"] == "k1"
+        assert core.get_instance("nope") is None
