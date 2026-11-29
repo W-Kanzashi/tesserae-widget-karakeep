@@ -233,3 +233,25 @@ def test_base_url_must_be_http_or_https(host, bad):
     assert "http://" in r.get_data(as_text=True)  # the warning shows the expected form
     with host.app.app_context():
         assert _core(host).server_module.list_instances() == []
+
+
+# --------------------------------------------------------------------------- the cell's Instance dropdown
+
+def test_instance_dropdown_follows_renames_and_removals_by_id(host):
+    widget = host.registry.get("karakeep_bookmarks").server_module
+    home = host.add_instance("Home", "http://h")
+    work = host.add_instance("Work", "http://w")
+
+    host.client.post(f"/plugins/karakeep_core/instances/{work}",
+                     data={"name": "Office", "base_url": "http://w", "api_key": ""})
+    host.client.post(f"/plugins/karakeep_core/instances/{home}/delete")
+
+    with host.app.app_context():
+        assert widget.choices("instances", options={"instance": work}) == [{"value": work, "label": "Office"}]
+
+
+def test_instance_cell_option_is_fed_by_the_core_and_defaults_to_the_first_instance(host):
+    (opt,) = [o for o in host.registry.get("karakeep_bookmarks").manifest["cell_options"]
+              if o["name"] == "instance"]
+    assert (opt["type"], opt["choices_from"], opt["default"]) == ("select", "instances", "")
+    assert "first Instance" in opt["help"]  # "" means "the first Instance" in fetch()
