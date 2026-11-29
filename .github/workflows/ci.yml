@@ -1,0 +1,35 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    strategy:
+      matrix:
+        python-version: ["3.11", "3.12"]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: ${{ matrix.python-version }}
+      - name: Install test dependencies
+        run: python -m pip install -r requirements-dev.txt
+      - name: Validate plugin manifests against Tesserae's schema
+        run: python tools/validate_manifest.py
+      - name: Run tests (offline)
+        run: python -m pytest -q
+      - name: Check release tarball layout
+        run: |
+          git archive --format=tar HEAD | tar -t | awk -F/ 'NF>1{print $1}' | sort -u > dirs.txt
+          cat dirs.txt
+          for d in $(cat dirs.txt); do
+            git archive --format=tar HEAD "$d/plugin.json" >/dev/null 2>&1 \
+              || { echo "::error::root dir '$d' has no plugin.json and is not export-ignored"; exit 1; }
+          done

@@ -1,0 +1,3 @@
+{%- macro card_head(title, icon_name=None, level=2, blurb=None, action=None, collapse=None) -%}<h{{ level }}>{{ title }}</h{{ level }}>{%- endmacro -%}
+{%- macro button(label, variant='primary', type='submit', name=None, value=None, full_width=False, title=None, disabled=False, icon=None) -%}<button type="{{ type }}" class="{{ variant }}">{{ label }}</button>{%- endmacro -%}
+{%- macro empty_state(icon_name, title, blurb=None, action_label=None, action_href=None) -%}<div class="empty-state"><h3>{{ title }}</h3>{% if blurb %}<p>{{ blurb }}</p>{% endif %}</div>{%- endmacro -%}

@@ -1,0 +1,11 @@
+{
+  "tesserae_compat": "1.x",
+  "name": "Karakeep Core",
+  "version": "0.1.0",
+  "kind": "data",
+  "description": "Shared Karakeep Instances (name, URL, API Key) for the Karakeep widgets. Manage them under Plugins → Karakeep Core.",
+  "icon": "ph-bookmarks-simple",
+  "supports": { "sizes": [] },
+  "requires": ["network:*", "settings:plugin"],
+  "render": { "needs_network": true }
+}

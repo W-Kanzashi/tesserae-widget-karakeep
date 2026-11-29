@@ -1,0 +1,52 @@
+{
+  "lists": [
+    {
+      "id": "l1a2b3c4d5e6f7g8h9i0j1kl",
+      "name": "Reading",
+      "description": null,
+      "icon": "📚",
+      "parentId": null,
+      "type": "manual",
+      "query": null,
+      "public": false,
+      "hasCollaborators": false,
+      "userRole": "owner"
+    },
+    {
+      "id": "l2b3c4d5e6f7g8h9i0j1k2lm",
+      "name": "Rust",
+      "description": "Rust links",
+      "icon": "🦀",
+      "parentId": "l1a2b3c4d5e6f7g8h9i0j1kl",
+      "type": "manual",
+      "query": null,
+      "public": false,
+      "hasCollaborators": false,
+      "userRole": "owner"
+    },
+    {
+      "id": "l3c4d5e6f7g8h9i0j1k2l3mn",
+      "name": "Favourite PDFs",
+      "description": null,
+      "icon": "⭐",
+      "parentId": null,
+      "type": "smart",
+      "query": "is:fav is:media",
+      "public": false,
+      "hasCollaborators": false,
+      "userRole": "owner"
+    },
+    {
+      "id": "l4d5e6f7g8h9i0j1k2l3m4no",
+      "name": "Team reading (shared)",
+      "description": null,
+      "icon": "👥",
+      "parentId": null,
+      "type": "manual",
+      "query": null,
+      "public": false,
+      "hasCollaborators": true,
+      "userRole": "viewer"
+    }
+  ]
+}

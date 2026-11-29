@@ -1,0 +1,31 @@
+{
+  "tags": [
+    {
+      "id": "t1h4n8c2v6x0m3k7q9w5b1ea",
+      "name": "rust",
+      "numBookmarks": 14,
+      "numBookmarksByAttachedType": {
+        "human": 12,
+        "ai": 2
+      }
+    },
+    {
+      "id": "t2j5p9d3w7y1n4l8r0x6c2fb",
+      "name": "programming",
+      "numBookmarks": 42,
+      "numBookmarksByAttachedType": {
+        "human": 10,
+        "ai": 32
+      }
+    },
+    {
+      "id": "t8p1w5j9c3e7t0r4x6d2i8lh",
+      "name": "work in progress",
+      "numBookmarks": 3,
+      "numBookmarksByAttachedType": {
+        "human": 3
+      }
+    }
+  ],
+  "nextCursor": null
+}

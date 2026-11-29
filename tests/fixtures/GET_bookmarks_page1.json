@@ -1,0 +1,141 @@
+{
+  "bookmarks": [
+    {
+      "modifiedAt": "2026-11-28T09:15:02.000Z",
+      "archived": false,
+      "favourited": true,
+      "taggingStatus": "success",
+      "summarizationStatus": "success",
+      "embeddingStatus": null,
+      "note": null,
+      "summary": "A walkthrough of how Rust's zero-cost abstractions compile down to the same machine code as hand-written loops.",
+      "userId": "p2m7c4x9k1b8w3t6y0d5q2hs",
+      "id": "k8r2v5n1x7c3m9q4w6t0b2da",
+      "firstCreatedAt": "2026-11-28T09:14:03.000Z",
+      "createdAt": "2026-11-28T09:14:03.000Z",
+      "title": null,
+      "source": "extension",
+      "tags": [
+        {
+          "id": "t1h4n8c2v6x0m3k7q9w5b1ea",
+          "name": "rust",
+          "attachedBy": "human"
+        },
+        {
+          "id": "t2j5p9d3w7y1n4l8r0x6c2fb",
+          "name": "programming",
+          "attachedBy": "human"
+        },
+        {
+          "id": "t3k6q0e4x8z2o5m9s1y7d3gc",
+          "name": "performance",
+          "attachedBy": "ai"
+        }
+      ],
+      "content": {
+        "type": "link",
+        "url": "https://blog.example.com/posts/zero-cost-abstractions?utm_source=newsletter",
+        "title": "Zero-cost abstractions in practice",
+        "description": "How iterators, closures and generics get optimised away.",
+        "imageUrl": "https://blog.example.com/og/zero-cost.png",
+        "favicon": "https://blog.example.com/favicon.ico",
+        "imageAssetId": "4d1c8a7e-2b3f-4e6a-9c5d-0a1b2c3d4e5f",
+        "screenshotAssetId": "7f2e9b1a-5c4d-4a8b-b3e6-1d2c3b4a5f60",
+        "readerViewStatus": "readable",
+        "readerViewScore": 88,
+        "preferredPreview": "reader_view",
+        "crawledAt": "2026-11-28T09:14:20.000Z",
+        "crawlStatus": "success",
+        "author": "A. Writer",
+        "publisher": "Example Blog",
+        "datePublished": "2026-11-20T00:00:00.000Z",
+        "dateModified": null,
+        "htmlContent": null
+      },
+      "assets": [
+        {
+          "id": "4d1c8a7e-2b3f-4e6a-9c5d-0a1b2c3d4e5f",
+          "assetType": "bannerImage",
+          "fileName": "banner.png",
+          "size": 48211
+        },
+        {
+          "id": "7f2e9b1a-5c4d-4a8b-b3e6-1d2c3b4a5f60",
+          "assetType": "screenshot",
+          "fileName": "screenshot.png",
+          "size": 312044
+        }
+      ]
+    },
+    {
+      "modifiedAt": null,
+      "archived": false,
+      "favourited": false,
+      "taggingStatus": "success",
+      "summarizationStatus": null,
+      "embeddingStatus": null,
+      "note": "remember for Friday",
+      "summary": null,
+      "userId": "p2m7c4x9k1b8w3t6y0d5q2hs",
+      "id": "n5b2v8c4x1z7l3k9j6h0g4fd",
+      "firstCreatedAt": "2026-11-27T21:05:00.000Z",
+      "createdAt": "2026-11-27T21:05:00.000Z",
+      "title": null,
+      "source": "mobile",
+      "tags": [
+        {
+          "id": "t4l7r1f5y9a3p6n0t2z8e4hd",
+          "name": "todo",
+          "attachedBy": "human"
+        }
+      ],
+      "content": {
+        "type": "text",
+        "text": "Pick up the parcels from the depot\nBring ID and the collection card\nCloses at 18:00",
+        "sourceUrl": null
+      },
+      "assets": []
+    },
+    {
+      "modifiedAt": null,
+      "archived": false,
+      "favourited": false,
+      "taggingStatus": "success",
+      "summarizationStatus": null,
+      "embeddingStatus": null,
+      "note": null,
+      "summary": null,
+      "userId": "p2m7c4x9k1b8w3t6y0d5q2hs",
+      "id": "i9o3p7a1s5d2f6g0h4j8k2lz",
+      "firstCreatedAt": "2026-11-26T14:40:12.000Z",
+      "createdAt": "2026-11-26T14:40:12.000Z",
+      "title": null,
+      "source": "mobile",
+      "tags": [
+        {
+          "id": "t5m8s2g6z0b4q7o1u3a9f5ie",
+          "name": "whiteboard",
+          "attachedBy": "human"
+        }
+      ],
+      "content": {
+        "type": "asset",
+        "assetType": "image",
+        "assetId": "b1a2c3d4-e5f6-4a7b-8c9d-0e1f2a3b4c5d",
+        "fileName": "IMG_2041.jpg",
+        "sourceUrl": null,
+        "size": 2348211,
+        "content": null
+      },
+      "assets": [
+        {
+          "id": "b1a2c3d4-e5f6-4a7b-8c9d-0e1f2a3b4c5d",
+          "assetType": "bookmarkAsset",
+          "fileName": "IMG_2041.jpg",
+          "size": 2348211
+        }
+      ]
+    }
+  ],
+  "nextCursor": "d4f8h2j6l0z3x7c1v5b9n3mq_2026-11-25T08:00:30.000Z"
+}

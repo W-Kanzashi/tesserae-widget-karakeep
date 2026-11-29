@@ -1,0 +1,17 @@
+{
+  "tesserae_compat": "1.x",
+  "name": "Karakeep, Bookmarks",
+  "version": "0.1.0",
+  "kind": "widget",
+  "description": "Your newest Karakeep Bookmarks: title, domain and age. Read-only.",
+  "icon": "ph-bookmarks-simple",
+  "category": "reading",
+  "locales": ["en"],
+  "supports": { "sizes": ["xs", "sm", "md", "lg"] },
+  "requires": ["network:*", "settings:plugin"],
+  "render": { "needs_network": true },
+  "cell_options": [
+    { "name": "instance", "type": "select", "label": "Instance", "choices_from": "instances", "default": "",
+      "help": "Which Karakeep Instance this cell shows. Add Instances under Plugins → Karakeep Core." }
+  ]
+}
