@@ -1,0 +1,29 @@
+{
+  "modifiedAt": null,
+  "archived": false,
+  "favourited": false,
+  "taggingStatus": "success",
+  "summarizationStatus": null,
+  "embeddingStatus": null,
+  "note": "remember for Friday",
+  "summary": null,
+  "userId": "p2m7c4x9k1b8w3t6y0d5q2hs",
+  "id": "n5b2v8c4x1z7l3k9j6h0g4fd",
+  "firstCreatedAt": "2026-11-27T21:05:00.000Z",
+  "createdAt": "2026-11-27T21:05:00.000Z",
+  "title": null,
+  "source": "mobile",
+  "tags": [
+    {
+      "id": "t4l7r1f5y9a3p6n0t2z8e4hd",
+      "name": "todo",
+      "attachedBy": "human"
+    }
+  ],
+  "content": {
+    "type": "text",
+    "text": "Pick up the parcels from the depot\nBring ID and the collection card\nCloses at 18:00",
+    "sourceUrl": null
+  },
+  "assets": []
+}

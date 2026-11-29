@@ -1,0 +1,92 @@
+{
+  "bookmarks": [
+    {
+      "modifiedAt": null,
+      "archived": false,
+      "favourited": true,
+      "taggingStatus": "success",
+      "summarizationStatus": "success",
+      "embeddingStatus": null,
+      "note": null,
+      "summary": "Introduces the Transformer architecture.",
+      "userId": "p2m7c4x9k1b8w3t6y0d5q2hs",
+      "id": "d4f8h2j6l0z3x7c1v5b9n3mq",
+      "firstCreatedAt": "2026-11-25T08:00:30.000Z",
+      "createdAt": "2026-11-25T08:00:30.000Z",
+      "title": "Attention Is All You Need",
+      "source": "web",
+      "tags": [
+        {
+          "id": "t6n9u3h7a1c5r8p2v4b0g6jf",
+          "name": "paper",
+          "attachedBy": "human"
+        },
+        {
+          "id": "t7o0v4i8b2d6s9q3w5c1h7kg",
+          "name": "ml",
+          "attachedBy": "human"
+        }
+      ],
+      "content": {
+        "type": "asset",
+        "assetType": "pdf",
+        "assetId": "c9d8e7f6-a5b4-4c3d-8e2f-1a0b9c8d7e6f",
+        "fileName": "attention-is-all-you-need.pdf",
+        "sourceUrl": "https://arxiv.org/pdf/1706.03762",
+        "size": 2215244,
+        "content": null
+      },
+      "assets": [
+        {
+          "id": "c9d8e7f6-a5b4-4c3d-8e2f-1a0b9c8d7e6f",
+          "assetType": "bookmarkAsset",
+          "fileName": "attention-is-all-you-need.pdf",
+          "size": 2215244
+        },
+        {
+          "id": "e0f1a2b3-c4d5-4e6f-a7b8-c9d0e1f2a3b4",
+          "assetType": "assetScreenshot",
+          "fileName": "screenshot.png",
+          "size": 98211
+        }
+      ]
+    },
+    {
+      "modifiedAt": null,
+      "archived": true,
+      "favourited": false,
+      "taggingStatus": "failure",
+      "summarizationStatus": null,
+      "embeddingStatus": null,
+      "note": null,
+      "summary": null,
+      "userId": "p2m7c4x9k1b8w3t6y0d5q2hs",
+      "id": "u3y8t1r5e9w2q6p0o4i7a1sd",
+      "firstCreatedAt": "2026-11-20T18:22:40.000Z",
+      "createdAt": "2026-11-20T18:22:40.000Z",
+      "title": null,
+      "source": "web",
+      "tags": [],
+      "content": {
+        "type": "link",
+        "url": "http://192.168.1.20:8080/status/",
+        "title": null,
+        "description": null,
+        "imageUrl": null,
+        "favicon": null,
+        "readerViewStatus": "unavailable",
+        "readerViewScore": null,
+        "preferredPreview": null,
+        "crawledAt": "2026-11-20T18:22:55.000Z",
+        "crawlStatus": "failure",
+        "author": null,
+        "publisher": null,
+        "datePublished": null,
+        "dateModified": null,
+        "htmlContent": null
+      },
+      "assets": []
+    }
+  ],
+  "nextCursor": null
+}
