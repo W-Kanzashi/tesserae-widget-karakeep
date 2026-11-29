@@ -16,8 +16,9 @@ widgets (``karakeep_feeds``, ``karakeep_stats``) reuse them:
   ``None``. Server-side use only: never put the result in a render payload.
 - ``choices(name, options=None)`` -> dropdown rows ``{"value", "label"}`` for a
   widget's ``choices_from`` key (widgets export their own ``choices`` and
-  delegate here). ``"instances"`` lists Instances; ``"lists"``/``"tags"`` list
-  the Lists ("Parent / Child" labels) / Tags of the cell's Instance
+  delegate here). ``"instances"`` lists Instances; ``"lists"``/``"tags"``/``"feeds"``
+  list the Lists ("Parent / Child" labels) / Tags / Feeds (after a synthetic
+  ``ALL_FEEDS`` "All feeds" row) of the cell's Instance
   (``options["instance"]``, or the first Instance when empty), sorted by label.
   Problems (no Instances, Instance removed, Karakeep error, nothing to list)
   give one ``note: True`` hint row; unknown names give ``[]``. ``options`` is
@@ -152,10 +153,22 @@ def _tag_rows(body: Any) -> list[dict[str, str]]:
     return sorted(rows, key=lambda r: r["label"].casefold())
 
 
-# choices_from key -> (Karakeep path, response -> rows). Add "feeds" here.
+ALL_FEEDS = "__all__"  # synthetic Feed choice: every Feed Bookmark (search ``source:rss``)
+
+
+def _feed_rows(body: Any) -> list[dict[str, str]]:
+    """``GET /feeds`` -> "All feeds" first, then the Feeds sorted by name."""
+    items = body.get("feeds") if isinstance(body, dict) else None
+    rows = [{"value": str(i["id"]), "label": str(i.get("name") or i["id"])}
+            for i in items or [] if isinstance(i, dict) and i.get("id")]
+    return [{"value": ALL_FEEDS, "label": "All feeds"}, *sorted(rows, key=lambda r: r["label"].casefold())]
+
+
+# choices_from key -> (Karakeep path, response -> rows).
 _REMOTE_CHOICES = {
     "lists": ("/lists", _list_rows),
     "tags": ("/tags", _tag_rows),
+    "feeds": ("/feeds", _feed_rows),
 }
 
 

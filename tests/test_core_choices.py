@@ -68,3 +68,18 @@ def test_dropdown_says_so_when_the_instance_has_no_tags(host, fake_karakeep):
     (row,) = _choices(host, "tags", options={})
 
     assert row["note"] is True and "Home" in row["label"]
+
+
+def test_feed_dropdown_offers_all_feeds_then_the_instance_feeds(host, fake_karakeep):
+    fake_karakeep.route("/api/v1/feeds", fixture_name="GET_feeds")
+    home = host.add_instance("Home", fake_karakeep.base_url)
+
+    rows = _choices(host, "feeds", options={"instance": home, "source": "feed"})
+
+    assert rows == [
+        {"value": "__all__", "label": "All feeds"},
+        {"value": "r1s2t3u4v5w6x7y8z9a0b1cd", "label": "Hacker News"},
+        {"value": "r2t3u4v5w6x7y8z9a0b1c2de", "label": "Rust Blog"},
+    ]
+    (req,) = fake_karakeep.requests
+    assert req["path"] == "/api/v1/feeds"
