@@ -73,12 +73,10 @@ def fetch(options: dict, settings: dict, *, ctx: dict) -> dict:
         plan = _SOURCE_REQUESTS[source](core, client, options)
         if "error_code" in plan:
             return plan
-        body = client.get_json(plan["path"], {**plan.get("params", {}), **BASE_PARAMS})
+        bookmarks = _bookmarks(client, plan)
     except core.KarakeepError as err:
         return _error(err.kind, err.message)
 
-    raw = body.get("bookmarks") if isinstance(body, dict) else None
-    bookmarks = [b for b in raw if isinstance(b, dict)] if isinstance(raw, list) else []
     bookmarks.sort(key=lambda b: str(b.get("createdAt") or ""), reverse=True)
     return {
         "source": source,
@@ -87,6 +85,28 @@ def fetch(options: dict, settings: dict, *, ctx: dict) -> dict:
         "instance": instance["name"],
         "items": [_row(b) for b in bookmarks[:DEFAULT_MAX_ITEMS]],
     }
+
+
+SEARCH_PAGE_BUDGET = 5  # search pages per fetch (≤4 s each; Tesserae hydrates within 12 s)
+
+
+def _bookmarks(client, plan: dict) -> list[dict[str, Any]]:
+    """The plan's Bookmarks. A search plan (``"paged"``) follows the numeric offset
+    cursor until it has a full page of rows; offsets can shift between requests,
+    so rows are de-duplicated by id."""
+    params = {**plan.get("params", {}), **BASE_PARAMS}
+    rows: dict[str, dict[str, Any]] = {}
+    for _ in range(SEARCH_PAGE_BUDGET if plan.get("paged") else 1):
+        body = client.get_json(plan["path"], params)
+        raw = body.get("bookmarks") if isinstance(body, dict) else None
+        for b in raw if isinstance(raw, list) else []:
+            if isinstance(b, dict):
+                rows.setdefault(str(b.get("id") or len(rows)), b)
+        cursor = body.get("nextCursor") if isinstance(body, dict) else None
+        if not cursor or len(rows) >= DEFAULT_MAX_ITEMS:
+            break
+        params = {**params, "cursor": str(cursor)}
+    return list(rows.values())
 
 
 # --------------------------------------------------------------------------- Sources
@@ -155,8 +175,16 @@ def _plan_feed(core, client, options: dict) -> dict:
     return _search_plan(f'feed:"{name}"', name)
 
 
+def _plan_search(core, client, options: dict) -> dict:
+    """A Search Query Source: the user's query, in Karakeep's query language, verbatim."""
+    query = str(options.get("query") or "")
+    if not query.strip():
+        return _error("query_unset", "Type a Search Query in this cell's options.")
+    return _search_plan(query, query.strip())
+
+
 def _search_plan(query: str, name: str) -> dict:
-    return {"path": "/bookmarks/search", "params": {"q": query}, "name": name}
+    return {"path": "/bookmarks/search", "params": {"q": query}, "name": name, "paged": True}
 
 
 _SOURCE_REQUESTS = {
@@ -165,6 +193,7 @@ _SOURCE_REQUESTS = {
     "list": _plan_list,
     "tag": _plan_tag,
     "feed": _plan_feed,
+    "search": _plan_search,
 }
 
 

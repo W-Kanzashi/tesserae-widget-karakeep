@@ -173,3 +173,44 @@ def test_a_feed_whose_name_cannot_be_searched_says_so(host, fake_karakeep):
 
     assert out["error_code"] == "feed_unsearchable"
     assert [r["path"] for r in fake_karakeep.requests] == ["/api/v1/feeds"]
+
+
+def test_search_query_is_sent_to_karakeep_unchanged(host, fake_karakeep):
+    fake_karakeep.route("/api/v1/bookmarks/search", fixture_name="GET_bookmarks_search_last")
+    host.add_instance("Home", fake_karakeep.base_url)
+    query = '  #rust -is:archived (list:"to review" or is:fav) "zero cost"  '
+
+    out = host.fetch({"source": "search", "query": query})
+
+    assert "error" not in out
+    assert (out["source"], out["source_name"]) == ("search", query.strip())
+    assert [i["id"] for i in out["items"]] == ["n5b2v8c4x1z7l3k9j6h0g4fd"]
+    (req,) = fake_karakeep.requests
+    assert req["path"] == "/api/v1/bookmarks/search"
+    assert req["query"]["q"] == query
+    assert req["query"]["sortOrder"] == "desc"
+
+
+def test_search_query_source_without_a_query_asks_for_one(host, fake_karakeep):
+    host.add_instance("Home", fake_karakeep.base_url)
+
+    out = host.fetch({"source": "search", "query": "   "})
+
+    assert out["error_code"] == "query_unset"
+    assert fake_karakeep.requests == []
+
+
+def test_search_query_follows_the_search_offset_cursor(host, fake_karakeep):
+    fake_karakeep.route("/api/v1/bookmarks/search", fixture_name="GET_bookmarks_search_page1")
+    fake_karakeep.route("/api/v1/bookmarks/search", fixture_name="GET_bookmarks_search_last",
+                        query={"cursor": "2"})
+    host.add_instance("Home", fake_karakeep.base_url)
+
+    out = host.fetch({"source": "search", "query": "is:link"})
+
+    assert [i["id"] for i in out["items"]] == [
+        "f7q1w4e8r2t6y0u3i5o9p2as", "k8r2v5n1x7c3m9q4w6t0b2da", "n5b2v8c4x1z7l3k9j6h0g4fd"]
+    first, second = fake_karakeep.requests
+    assert "cursor" not in first["query"]
+    assert second["query"]["cursor"] == "2"
+    assert second["query"]["q"] == "is:link" and second["query"]["sortOrder"] == "desc"
