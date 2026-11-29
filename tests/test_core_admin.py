@@ -114,3 +114,23 @@ def test_editing_or_deleting_an_unknown_instance_is_404(host):
     assert host.client.post("/plugins/karakeep_core/instances/nope",
                             data={"name": "x", "base_url": "http://h"}).status_code == 404
     assert host.client.post("/plugins/karakeep_core/instances/nope/delete").status_code == 404
+
+
+# --------------------------------------------------------------------------- admin page
+
+def test_admin_page_offers_edit_and_delete_without_echoing_the_key(host):
+    iid = host.add_instance("Home", "http://192.168.1.20:3000", "s3cret-key-zq")
+
+    page = host.client.get("/plugins/karakeep_core/").get_data(as_text=True)
+
+    assert f'action="/plugins/karakeep_core/instances/{iid}"' in page
+    assert f'action="/plugins/karakeep_core/instances/{iid}/delete"' in page
+    assert 'value="Home"' in page  # name and URL are prefilled for editing
+    assert "s3cret" not in page and "key-zq" not in page  # the key is never rendered, not even masked
+    assert "leave blank to keep" in page.lower()
+
+
+def test_admin_page_explains_the_read_only_key_scopes(host):
+    page = host.client.get("/plugins/karakeep_core/").get_data(as_text=True)
+    for scope in ("bookmarks:read", "lists:read", "tags:read", "feeds:read", "assets:read"):
+        assert scope in page

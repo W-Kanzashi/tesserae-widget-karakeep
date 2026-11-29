@@ -1,6 +1,13 @@
 {% extends "_base.html" %}
 {% from "_components.html" import card_head, button, empty_state %}
 {% block title %}Karakeep Instances, Tesserae{% endblock %}
+{% macro key_help() -%}
+<p class="kk-help">Use a read-only key. In Karakeep: Settings → API keys → Create API key → “Limited scopes”,
+  then Read for Bookmarks, Lists, Tags, Feeds and Attachments
+  (<code>bookmarks:read</code>, <code>lists:read</code>, <code>tags:read</code>, <code>feeds:read</code>,
+  <code>assets:read</code>; Attachments is only needed for thumbnails). Karakeep before v0.32 has no scopes:
+  any key there has full access. The key is stored on this Tesserae server and never shown again.</p>
+{%- endmacro %}
 {% block main %}
 <div class="page-head"><h1><i class="ph-bold ph-bookmarks-simple" aria-hidden="true"></i> Karakeep Instances</h1></div>
 
@@ -9,7 +16,24 @@
   {% if instances %}
   <ul class="kk-instances">
     {% for i in instances %}
-    <li><strong>{{ i.name }}</strong> <span class="kk-url">{{ i.base_url }}</span></li>
+    <li>
+      <form method="post" action="{{ url_for('karakeep_core_admin.update', instance_id=i.id) }}" class="form kk-edit">
+        <div class="field"><label for="kk-name-{{ i.id }}">Name</label>
+          <input id="kk-name-{{ i.id }}" name="name" required value="{{ i.name }}"></div>
+        <div class="field"><label for="kk-url-{{ i.id }}">Base URL</label>
+          <input id="kk-url-{{ i.id }}" name="base_url" required value="{{ i.base_url }}"></div>
+        <div class="field"><label for="kk-key-{{ i.id }}">API Key</label>
+          <input id="kk-key-{{ i.id }}" name="api_key" type="password" autocomplete="new-password"
+                 placeholder="Leave blank to keep the current key"></div>
+        <div class="actions">{{ button('Save', icon='floppy-disk') }}</div>
+      </form>
+      <div class="kk-row-actions">
+        <form method="post" action="{{ url_for('karakeep_core_admin.delete', instance_id=i.id) }}" class="inline"
+              onsubmit="return confirm('Remove this Karakeep Instance? Cells using it will show an error.');">
+          {{ button('Remove', variant='ghost danger', icon='trash') }}
+        </form>
+      </div>
+    </li>
     {% endfor %}
   </ul>
   {% else %}
@@ -25,15 +49,15 @@
     <div class="field"><label for="kk-url">Base URL</label>
       <input id="kk-url" name="base_url" required placeholder="http://192.168.1.20:3000 or https://cloud.karakeep.com"></div>
     <div class="field"><label for="kk-key">API Key</label>
-      <input id="kk-key" name="api_key" type="password" autocomplete="off" required>
-      <p class="kk-help">In Karakeep: Settings → API keys → Create API key → “Limited scopes”, Read for
-        Bookmarks, Lists, Tags, Feeds and Attachments. The key is stored on this Tesserae server and never shown again.</p></div>
+      <input id="kk-key" name="api_key" type="password" autocomplete="new-password" required>
+      {{ key_help() }}</div>
     <div class="actions">{{ button('Add Instance', icon='plus') }}</div>
   </form>
 </section>
 <style>
   .kk-instances { list-style: none; padding: 0; margin: 0; }
   .kk-instances li { padding: var(--t-space-2, .5rem) 0; border-bottom: 1px solid var(--t-border); }
-  .kk-url, .kk-help { color: var(--t-fg-soft); }
+  .kk-row-actions { display: flex; gap: var(--t-space-2, .5rem); flex-wrap: wrap; }
+  .kk-help { color: var(--t-fg-soft); }
 </style>
 {% endblock %}
