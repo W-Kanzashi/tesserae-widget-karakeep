@@ -3,6 +3,8 @@ from __future__ import annotations
 
 import json
 
+import pytest
+
 
 def _core(host):
     return host.registry.get("karakeep_core")
@@ -195,3 +197,39 @@ def test_test_connection_reports_a_key_missing_a_scope(host, fake_karakeep):
 
 def test_test_connection_on_an_unknown_instance_is_404(host):
     assert host.client.post("/plugins/karakeep_core/instances/nope/test").status_code == 404
+
+
+# --------------------------------------------------------------------------- base URL normalisation
+
+
+@pytest.mark.parametrize("typed", [
+    "http://192.168.1.20:3000",
+    "http://192.168.1.20:3000/",
+    "http://192.168.1.20:3000/api/v1",
+    "http://192.168.1.20:3000/api/v1/",
+    "  http://192.168.1.20:3000/api  ",
+])
+def test_base_url_is_normalised_on_add_and_edit(host, typed):
+    iid = host.add_instance("Home", typed)
+    with host.app.app_context():
+        assert _core(host).server_module.list_instances()[0]["base_url"] == "http://192.168.1.20:3000"
+
+    host.client.post(f"/plugins/karakeep_core/instances/{iid}",
+                     data={"name": "Home", "base_url": typed.replace("192.168.1.20", "10.0.0.5"), "api_key": ""})
+    with host.app.app_context():
+        assert _core(host).server_module.list_instances()[0]["base_url"] == "http://10.0.0.5:3000"
+
+
+def test_normalised_base_url_keeps_a_subpath(host):
+    host.add_instance("Home", "https://example.org/karakeep/api/v1/")
+    with host.app.app_context():
+        assert _core(host).server_module.list_instances()[0]["base_url"] == "https://example.org/karakeep"
+
+
+@pytest.mark.parametrize("bad", ["192.168.1.20:3000", "ftp://h", "http://", "javascript:alert(1)"])
+def test_base_url_must_be_http_or_https(host, bad):
+    r = host.client.post("/plugins/karakeep_core/instances",
+                         data={"name": "Home", "base_url": bad, "api_key": "k"}, follow_redirects=True)
+    assert "http://" in r.get_data(as_text=True)  # the warning shows the expected form
+    with host.app.app_context():
+        assert _core(host).server_module.list_instances() == []
