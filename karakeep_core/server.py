@@ -101,10 +101,10 @@ def _save(items: list[dict[str, Any]], data_dir: str | Path | None = None) -> No
     try:
         with os.fdopen(fd, "w", encoding="utf-8") as fh:
             fh.write(json.dumps({"instances": items}, indent=2))
+        os.replace(tmp, path)  # atomic
     except BaseException:
         tmp.unlink(missing_ok=True)
         raise
-    os.replace(tmp, path)  # atomic
 
 
 # --------------------------------------------------------------------------- public interface
@@ -273,7 +273,7 @@ def _origin(url: str) -> tuple[str, str, int | None]:
     parts = urllib.parse.urlsplit(url)
     scheme = parts.scheme.lower()
     try:
-        port = parts.port or _DEFAULT_PORTS.get(scheme)
+        port = _DEFAULT_PORTS.get(scheme) if parts.port is None else parts.port
     except ValueError:
         port = None
     return scheme, (parts.hostname or "").lower(), port
@@ -282,6 +282,8 @@ def _origin(url: str) -> tuple[str, str, int | None]:
 def _keeps_credentials(old_url: str, new_url: str) -> bool:
     """Same origin, or the same host upgraded from http:80 to https:443."""
     old, new = _origin(old_url), _origin(new_url)
+    if not old[1] or old[2] is None or new[2] is None:
+        return False  # unparsable origin: fail closed
     return old == new or (old[1] == new[1] and old[0::2] == ("http", 80) and new[0::2] == ("https", 443))
 
 
