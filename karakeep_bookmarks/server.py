@@ -20,9 +20,11 @@ Payload (list):
     ``tags`` (names, human first), ``summary`` (AI summary, "" if none),
     ``favicon`` / ``thumbnail`` (``data:`` URI, "" if unavailable); ``thumbnail``
     only for md/lg cells.
+Payload (demo, before any Instance exists; no network calls):
+    the list payload with ``"demo": true`` and ``"instance": ""``.
 Payload (failure):
     {"error": "<English fallback>", "error_code": "<code>"}
-    codes: core_missing, not_configured, instance_missing, list_unset,
+    codes: core_missing, instance_missing, list_unset,
     list_missing, tag_unset, tag_missing, and the core client's
     error kinds (unreachable, unauthorized, forbidden, not_found, other).
 """
@@ -36,6 +38,7 @@ import urllib.error
 import urllib.parse
 import urllib.request
 from concurrent.futures import ThreadPoolExecutor, wait
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any
 
@@ -72,7 +75,7 @@ def fetch(options: dict, settings: dict, *, ctx: dict) -> dict:
         return _error("core_missing", "Karakeep Core is not installed or is disabled.")
     instances = core.list_instances()
     if not instances:
-        return _error("not_configured", "Add a Karakeep Instance under Plugins → Karakeep Core.")
+        return _demo_payload()
     wanted = str(options.get("instance") or "")
     # Empty/missing id = first Instance; an unknown id is an error, never a fallback.
     instance = core.get_instance(wanted or instances[0]["id"])
@@ -382,3 +385,36 @@ def _on(value: Any) -> bool:
 def _http_url(value: Any) -> bool:
     return isinstance(value, str) and urllib.parse.urlsplit(value).scheme in ("http", "https")
 
+
+# --------------------------------------------------------------------------- demo
+# Shown before any Instance exists so the cell previews well in the editor and catalog.
+# (Bookmark Type, title, domain, minutes ago)
+_DEMO_BOOKMARKS = (
+    ("link", "The Grug Brained Developer", "grugbrain.dev", 25),
+    ("note", "Ideas for the weekend trip", "", 3 * 60),
+    ("link", "Self-hosting your bookmarks with Karakeep", "karakeep.app", 9 * 60),
+    ("image", "Whiteboard sketch - sprint planning.png", "", 26 * 60),
+    ("pdf", "Router manual (RT-AX58U).pdf", "", 3 * 24 * 60),
+    ("link", "How SQLite scales read concurrency", "fly.io", 6 * 24 * 60),
+    ("note", "Books to read next", "", 12 * 24 * 60),
+    ("link", "A visual guide to CSS grid", "css-tricks.com", 40 * 24 * 60),
+)
+
+
+def _demo_payload() -> dict[str, Any]:
+    now = datetime.now(timezone.utc).replace(microsecond=0)
+    return {
+        "source": "all",
+        "instance": "",
+        "demo": True,
+        "items": [
+            {
+                "id": f"demo-{n}",
+                "title": title,
+                "domain": domain,
+                "type": btype,
+                "created_at": (now - timedelta(minutes=minutes)).isoformat().replace("+00:00", "Z"),
+            }
+            for n, (btype, title, domain, minutes) in enumerate(_DEMO_BOOKMARKS, 1)
+        ],
+    }
