@@ -13,6 +13,21 @@ widgets (``karakeep_feeds``, ``karakeep_stats``) reuse them:
   Never includes the API Key.
 - ``get_instance(instance_id)`` -> ``{"id", "name", "base_url", "api_key"}`` or
   ``None``. Server-side use only: never put the result in a render payload.
+- ``client_for(instance, timeout=4.0)`` -> ``KarakeepClient`` for an Instance
+  returned by ``get_instance``.
+- ``KarakeepClient(base_url, api_key, timeout=4.0)``: thin read-only client for
+  Karakeep's REST API. ``.get_json(path, params=None)`` does
+  ``GET {base}/api/v1{path}?{params}`` with ``Authorization: Bearer <key>`` and a
+  Tesserae User-Agent and returns the parsed JSON. The base URL may be given with
+  or without a trailing slash or ``/api/v1``. ``timeout`` is per request and capped
+  at ``MAX_TIMEOUT`` (4 s) so a page of cells stays inside Tesserae's 12 s
+  hydration budget. Environment proxies are ignored (no env reads).
+- ``KarakeepError(kind, message, status=None)``: the only exception the client
+  raises. ``kind`` is one of ``ERROR_KINDS``:
+  ``unreachable`` (DNS, refused, TLS, timeout), ``unauthorized`` (401: key
+  rejected), ``forbidden`` (403: key lacks a scope; ``message`` names it),
+  ``not_found`` (404: resource gone or wrong URL), ``other`` (any other status,
+  or a non-JSON body).
 
 Functions taking ``data_dir=None`` read the core's data dir from the registry
 inside an app context; pass ``data_dir`` explicitly to use them without one.
@@ -22,6 +37,10 @@ from __future__ import annotations
 import json
 import os
 import secrets
+import socket
+import urllib.error
+import urllib.parse
+import urllib.request
 from pathlib import Path
 from typing import Any
 
@@ -30,6 +49,9 @@ from werkzeug.wrappers import Response
 
 PLUGIN_ID = "karakeep_core"
 _INSTANCES_FILE = "instances.json"
+MAX_TIMEOUT = 4.0
+USER_AGENT = "tesserae/0.1 (+karakeep_core)"
+ERROR_KINDS = ("unreachable", "unauthorized", "forbidden", "not_found", "other")
 
 
 # --------------------------------------------------------------------------- storage
@@ -80,6 +102,81 @@ def get_instance(instance_id: str, data_dir: str | Path | None = None) -> dict[s
             return {"id": i["id"], "name": str(i.get("name") or i["id"]),
                     "base_url": str(i.get("base_url") or ""), "api_key": str(i.get("api_key") or "")}
     return None
+
+
+# --------------------------------------------------------------------------- HTTP client
+
+class KarakeepError(Exception):
+    """A classified failure talking to a Karakeep Instance (see ``ERROR_KINDS``)."""
+
+    def __init__(self, kind: str, message: str, status: int | None = None) -> None:
+        super().__init__(message)
+        self.kind = kind if kind in ERROR_KINDS else "other"
+        self.message = message
+        self.status = status
+
+
+def normalise_base_url(base_url: str) -> str:
+    """``http://h:3000/``, ``http://h:3000/api/v1`` … -> ``http://h:3000`` (no trailing slash)."""
+    url = (base_url or "").strip().rstrip("/")
+    for suffix in ("/api/v1", "/api"):
+        if url.lower().endswith(suffix):
+            url = url[: -len(suffix)].rstrip("/")
+            break
+    return url
+
+
+class KarakeepClient:
+    """Read-only client for one Karakeep Instance's ``/api/v1``. See module docstring."""
+
+    def __init__(self, base_url: str, api_key: str, timeout: float = MAX_TIMEOUT) -> None:
+        self.base_url = normalise_base_url(base_url)
+        self.api_key = api_key
+        self.timeout = max(0.1, min(float(timeout), MAX_TIMEOUT))
+        self._opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))
+
+    def get_json(self, path: str, params: dict[str, Any] | None = None) -> Any:
+        url = f"{self.base_url}/api/v1/{path.lstrip('/')}"
+        if params:
+            url += "?" + urllib.parse.urlencode({k: v for k, v in params.items() if v is not None})
+        req = urllib.request.Request(url, headers={
+            "Authorization": f"Bearer {self.api_key}",
+            "Accept": "application/json",
+            "User-Agent": USER_AGENT,
+        })
+        try:
+            with self._opener.open(req, timeout=self.timeout) as resp:
+                raw = resp.read()
+        except urllib.error.HTTPError as err:
+            raise _classify_http_error(err) from None
+        except (urllib.error.URLError, TimeoutError, socket.timeout, OSError, ValueError) as err:
+            reason = getattr(err, "reason", err)
+            raise KarakeepError("unreachable", f"Can't reach Karakeep: {reason}") from None
+        try:
+            return json.loads(raw.decode("utf-8"))
+        except (UnicodeDecodeError, json.JSONDecodeError):
+            raise KarakeepError("other", "Not a Karakeep API response (is the base URL right?)",
+                                status=200) from None
+
+
+def _classify_http_error(err: urllib.error.HTTPError) -> KarakeepError:
+    try:
+        body = err.read(500).decode("utf-8", "replace").strip()
+    except Exception:  # noqa: BLE001 - body is best-effort detail only
+        body = ""
+    try:  # Karakeep sends text/plain errors; tolerate a JSON {message} too
+        parsed = json.loads(body)
+        if isinstance(parsed, dict) and isinstance(parsed.get("message"), str):
+            body = parsed["message"]
+    except (json.JSONDecodeError, ValueError):
+        pass
+    kind = {401: "unauthorized", 403: "forbidden", 404: "not_found"}.get(err.code, "other")
+    return KarakeepError(kind, body or f"HTTP {err.code}", status=err.code)
+
+
+def client_for(instance: dict[str, Any], timeout: float = MAX_TIMEOUT) -> KarakeepClient:
+    """A ``KarakeepClient`` for an Instance dict from ``get_instance``."""
+    return KarakeepClient(instance["base_url"], instance["api_key"], timeout=timeout)
 
 
 # --------------------------------------------------------------------------- admin page

@@ -164,7 +164,7 @@ class FakeKarakeep(ThreadingHTTPServer):
 def fake_karakeep():
     srv = FakeKarakeep()
     srv.route("/api/v1/bookmarks", fixture_name="GET_bookmarks_page1")
-    thread = threading.Thread(target=srv.serve_forever, daemon=True)
+    thread = threading.Thread(target=srv.serve_forever, kwargs={"poll_interval": 0.02}, daemon=True)
     thread.start()
     yield srv
     srv.shutdown()
