@@ -50,7 +50,7 @@ def test_untitled_link_falls_back_to_its_url_and_pdf_to_its_title(host, fake_kar
     fake_karakeep.route("/api/v1/bookmarks", fixture("GET_bookmarks_page2"))
     host.add_instance("Home", fake_karakeep.base_url)
 
-    out = host.fetch({})
+    out = host.fetch({"include_archived": True})  # the untitled link is archived
 
     assert [(i["title"], i["domain"], i["type"]) for i in out["items"]] == [
         ("Attention Is All You Need", "", "pdf"),
