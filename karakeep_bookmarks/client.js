@@ -62,6 +62,9 @@ function header(data, t) {
 
 const SOURCE_ICONS = { favourites: "star", list: "list-bullets", tag: "tag", feed: "rss", search: "magnifying-glass" };
 
+// Only inline images made by server.py are ever used as <img src> (never a remote URL).
+const inlineImage = (uri) => (typeof uri === "string" && uri.startsWith("data:image/") ? uri : "");
+
 // Drop trailing rows until the list fits the cell (the shell clips but never trims).
 function fitRows(shadow) {
   const body = shadow.querySelector(".list-body");
@@ -80,6 +83,13 @@ export default function render(shadow, ctx) {
     <style>
       .list-row { grid-template-columns: minmax(0, 1fr) auto; }
       .size-xs .kk-where { display: none; }
+      .list-row.has-thumb { grid-template-columns: auto minmax(0, 1fr) auto; }
+      .kk-main { min-width: 0; }
+      .kk-thumb { width: 4.5em; height: 3em; object-fit: cover; border-radius: 0.25em; }
+      .kk-favicon { width: 1em; height: 1em; flex: none; object-fit: contain; }
+      .kk-summary { margin: 0.15em 0 0; font-size: 0.85em; line-height: 1.25;
+        display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+      .kk-tags { font-size: 0.8em; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
     </style>`;
   const shell = (icon, title, body, meta = "") => `${css}
     <div class="w size-${size}" data-widget="karakeep_bookmarks">
@@ -100,18 +110,32 @@ export default function render(shadow, ctx) {
     pdf: t("domain_pdf", "PDF"),
   };
   const items = Array.isArray(data.items) ? data.items : [];
+  const roomy = size === "md" || size === "lg"; // thumbnails never at xs/sm
   const rows = items.map((it, i) => {
     const where = it.type === "link" ? it.domain : typeLabels[it.type] || it.domain;
     const when = ago(it.created_at, locale);
     const meta = where && when
       ? `<span class="kk-where">${esc(where)} · </span>${esc(when)}`
       : esc(where || when);
-    return `
-      <div class="list-row${i % 2 ? " is-zebra" : ""}">
+    // Optional extras (cell toggles): only present in the payload when enabled.
+    const favicon = inlineImage(it.favicon);
+    const thumb = roomy ? inlineImage(it.thumbnail) : "";
+    const tags = Array.isArray(it.tags) ? it.tags.filter((x) => String(x ?? "").trim()) : [];
+    const summary = size !== "xs" ? String(it.summary ?? "").trim() : "";
+    const icon = favicon
+      ? `<img class="kk-favicon" src="${esc(favicon)}" alt="">`
+      : `<i class="ph-bold ph-${TYPE_ICONS[it.type] || "bookmark-simple"}" aria-hidden="true"></i>`;
+    const lead = `
         <div class="list-lead">
-          <i class="ph-bold ph-${TYPE_ICONS[it.type] || "bookmark-simple"}" aria-hidden="true"></i>
+          ${icon}
           <span class="list-title">${esc(it.title)}</span>
-        </div>
+        </div>`;
+    const extra = (summary ? `<p class="kk-summary u-muted">${esc(summary)}</p>` : "")
+      + (tags.length ? `<div class="kk-tags u-muted">${tags.map((x) => esc(`#${x}`)).join(" ")}</div>` : "");
+    return `
+      <div class="list-row${thumb ? " has-thumb" : ""}${i % 2 ? " is-zebra" : ""}">
+        ${thumb ? `<img class="kk-thumb" src="${esc(thumb)}" alt="">` : ""}
+        ${extra ? `<div class="kk-main">${lead}${extra}</div>` : lead}
         <span class="list-meta">${meta}</span>
       </div>`;
   }).join("");
