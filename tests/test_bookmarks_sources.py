@@ -1,0 +1,105 @@
+"""Seam 1: karakeep_bookmarks.fetch() Source mapping (Favourites, List, Tag) and header."""
+from __future__ import annotations
+
+from conftest import fixture
+
+READING = "l1a2b3c4d5e6f7g8h9i0j1kl"
+RUST_TAG = "t1h4n8c2v6x0m3k7q9w5b1ea"
+
+
+def test_favourites_asks_karakeep_for_favourited_bookmarks(host, fake_karakeep):
+    host.add_instance("Home", fake_karakeep.base_url)
+
+    out = host.fetch({"source": "favourites"})
+
+    assert out["source"] == "favourites"
+    assert len(out["items"]) == 3
+    (req,) = fake_karakeep.requests
+    assert req["path"] == "/api/v1/bookmarks"
+    assert req["query"]["favourited"] == "true"
+    assert req["query"]["sortOrder"] == "desc"
+
+
+def _serve_reading_list(fake_karakeep):
+    fake_karakeep.route(f"/api/v1/lists/{READING}", fixture("GET_lists")["lists"][0])
+    fake_karakeep.route(f"/api/v1/lists/{READING}/bookmarks", fixture_name="GET_bookmarks_page1")
+
+
+def test_list_shows_the_list_bookmarks_under_the_list_name(host, fake_karakeep):
+    _serve_reading_list(fake_karakeep)
+    host.add_instance("Home", fake_karakeep.base_url)
+
+    out = host.fetch({"source": "list", "list_id": READING})
+
+    assert "error" not in out
+    assert out["source"] == "list"
+    assert out["source_name"] == "Reading"
+    assert [i["title"] for i in out["items"]][0] == "Zero-cost abstractions in practice"
+    reqs = {r["path"]: r["query"] for r in fake_karakeep.requests}
+    assert set(reqs) == {f"/api/v1/lists/{READING}", f"/api/v1/lists/{READING}/bookmarks"}
+    assert reqs[f"/api/v1/lists/{READING}/bookmarks"]["sortOrder"] == "desc"
+    assert "favourited" not in reqs[f"/api/v1/lists/{READING}/bookmarks"]
+
+
+def _serve_rust_tag(fake_karakeep, bookmarks="GET_bookmarks_page1"):
+    fake_karakeep.route(f"/api/v1/tags/{RUST_TAG}", fixture("GET_tags")["tags"][0])
+    fake_karakeep.route(f"/api/v1/tags/{RUST_TAG}/bookmarks", fixture_name=bookmarks)
+
+
+def test_tag_shows_the_tag_bookmarks_under_the_tag_name(host, fake_karakeep):
+    _serve_rust_tag(fake_karakeep)
+    host.add_instance("Home", fake_karakeep.base_url)
+
+    out = host.fetch({"source": "tag", "tag_id": RUST_TAG, "list_id": READING})
+
+    assert "error" not in out
+    assert out["source"] == "tag"
+    assert out["source_name"] == "rust"
+    assert len(out["items"]) == 3
+    paths = {r["path"] for r in fake_karakeep.requests}
+    assert paths == {f"/api/v1/tags/{RUST_TAG}", f"/api/v1/tags/{RUST_TAG}/bookmarks"}
+
+
+def test_a_list_that_no_longer_exists_asks_to_re_pick_it(host, fake_karakeep):
+    fake_karakeep.route(f"/api/v1/lists/{READING}", status=404, text="List not found")
+    fake_karakeep.route(f"/api/v1/lists/{READING}/bookmarks", status=404, text="List not found")
+    host.add_instance("Home", fake_karakeep.base_url)
+
+    out = host.fetch({"source": "list", "list_id": READING})
+
+    assert out["error_code"] == "list_missing"
+    assert "List" in out["error"]
+
+
+def test_a_tag_that_no_longer_exists_asks_to_re_pick_it(host, fake_karakeep):
+    # Karakeep answers an unknown tag's bookmarks with 200 + empty; only /tags/{id} says 404.
+    fake_karakeep.route(f"/api/v1/tags/{RUST_TAG}", status=404, text="Tag not found")
+    fake_karakeep.route(f"/api/v1/tags/{RUST_TAG}/bookmarks", {"bookmarks": [], "nextCursor": None})
+    host.add_instance("Home", fake_karakeep.base_url)
+
+    out = host.fetch({"source": "tag", "tag_id": RUST_TAG})
+
+    assert out["error_code"] == "tag_missing"
+    assert "Tag" in out["error"]
+
+
+def test_list_source_without_a_chosen_list_asks_to_pick_one(host, fake_karakeep):
+    host.add_instance("Home", fake_karakeep.base_url)
+
+    out = host.fetch({"source": "list", "list_id": ""})
+
+    assert out["error_code"] == "list_unset"
+    assert fake_karakeep.requests == []
+
+
+def test_header_defaults_to_the_source_and_title_overrides_it(host, fake_karakeep):
+    _serve_reading_list(fake_karakeep)
+    host.add_instance("Home", fake_karakeep.base_url)
+
+    default = host.fetch({"source": "list", "list_id": READING, "title": "  "})
+    custom = host.fetch({"source": "list", "list_id": READING, "title": " To read "})
+    favourites = host.fetch({"source": "favourites", "list_id": READING})
+
+    assert (default["source"], default["source_name"], default["title"]) == ("list", "Reading", "")
+    assert custom["title"] == "To read"
+    assert (favourites["source"], favourites["source_name"], favourites["title"]) == ("favourites", "", "")

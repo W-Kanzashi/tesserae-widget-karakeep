@@ -6,12 +6,88 @@
   "description": "Your newest Karakeep Bookmarks: title, domain and age. Read-only.",
   "icon": "ph-bookmarks-simple",
   "category": "reading",
-  "locales": ["en"],
-  "supports": { "sizes": ["xs", "sm", "md", "lg"] },
-  "requires": ["network:*", "settings:plugin"],
-  "render": { "needs_network": true },
+  "locales": [
+    "en"
+  ],
+  "supports": {
+    "sizes": [
+      "xs",
+      "sm",
+      "md",
+      "lg"
+    ]
+  },
+  "requires": [
+    "network:*",
+    "settings:plugin"
+  ],
+  "render": {
+    "needs_network": true
+  },
   "cell_options": [
-    { "name": "instance", "type": "select", "label": "Instance", "choices_from": "instances", "default": "",
-      "help": "Which Karakeep Instance this cell shows; empty means the first Instance. Add, rename or test Instances under Plugins → Karakeep Core." }
+    {
+      "name": "instance",
+      "type": "select",
+      "label": "Instance",
+      "choices_from": "instances",
+      "default": "",
+      "help": "Which Karakeep Instance this cell shows; empty means the first Instance. Add, rename or test Instances under Plugins → Karakeep Core."
+    },
+    {
+      "name": "source",
+      "type": "select",
+      "label": "Source",
+      "default": "all",
+      "choices": [
+        {
+          "value": "all",
+          "label": "All"
+        },
+        {
+          "value": "favourites",
+          "label": "Favourites"
+        },
+        {
+          "value": "list",
+          "label": "List"
+        },
+        {
+          "value": "tag",
+          "label": "Tag"
+        }
+      ],
+      "help": "Which Bookmarks this cell shows."
+    },
+    {
+      "name": "list_id",
+      "type": "select",
+      "label": "List",
+      "choices_from": "lists",
+      "default": "",
+      "show_if": {
+        "source": "list"
+      },
+      "help": "Choices come from the selected Instance. After changing the Instance, save and reopen this cell to refresh them."
+    },
+    {
+      "name": "tag_id",
+      "type": "select",
+      "label": "Tag",
+      "choices_from": "tags",
+      "default": "",
+      "show_if": {
+        "source": "tag"
+      },
+      "help": "Choices come from the selected Instance. After changing the Instance, save and reopen this cell to refresh them."
+    },
+    {
+      "name": "title",
+      "type": "string",
+      "label": "Title",
+      "default": "",
+      "advanced": true,
+      "placeholder": "Source name",
+      "help": "Header text. Leave blank to use the Source's name."
+    }
   ]
 }
