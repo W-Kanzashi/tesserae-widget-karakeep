@@ -397,7 +397,7 @@ def _instance_form(key_required: bool) -> dict[str, str] | None:
 def _connection_problem(name: str, err: KarakeepError) -> tuple[str, str]:
     """(flash message, category) for a failed Test connection; never mentions the key itself."""
     if err.kind == "unreachable":
-        return (f"Can't reach {name}: check the base URL and that the server is up "
+        return (f"Can't reach {name}: check the base URL and that the Karakeep Instance is up "
                 f"and reachable from Tesserae. ({err.message})", "error")
     if err.kind == "unauthorized":
         return (f"{name} answered, but the API Key was rejected: paste a valid key.", "error")

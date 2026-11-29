@@ -109,7 +109,7 @@
       "show_if": {
         "source": "search"
       },
-      "help": "Anything in Karakeep's search query language, sent as typed. Feed and Search Query Sources need search (Meilisearch) on the Karakeep server."
+      "help": "Anything in Karakeep's search query language, sent as typed. Feed and Search Query Sources need search (Meilisearch) on the Karakeep Instance."
     },
     {
       "name": "display",

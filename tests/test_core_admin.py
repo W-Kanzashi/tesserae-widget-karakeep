@@ -170,6 +170,8 @@ def test_test_connection_reports_an_unreachable_server(host):
     assert 'class="flash flash--error"' in page
     assert "Can&#39;t reach Home" in page
     assert "rejected" not in page
+    assert "the Karakeep Instance is up" in page  # GLOSSARY: Instance, not "server"
+    assert "server is up" not in page
 
 
 def test_test_connection_reports_a_rejected_key(host, fake_karakeep):
