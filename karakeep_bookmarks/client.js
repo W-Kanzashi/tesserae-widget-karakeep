@@ -71,6 +71,21 @@ function header(data, t) {
 
 const SOURCE_ICONS = { favourites: "star", list: "list-bullets", tag: "tag", feed: "rss", search: "magnifying-glass" };
 
+// The demo payload (no Instance yet) is sample content, translated like any panel text;
+// keyed by the demo item id ("demo-1"…).
+function demoTitles(t) {
+  return {
+    "demo-1": t("demo_title_1", "The Grug Brained Developer"),
+    "demo-2": t("demo_title_2", "Ideas for the weekend trip"),
+    "demo-3": t("demo_title_3", "Self-hosting your bookmarks with Karakeep"),
+    "demo-4": t("demo_title_4", "Whiteboard sketch - sprint planning.png"),
+    "demo-5": t("demo_title_5", "Router manual (RT-AX58U).pdf"),
+    "demo-6": t("demo_title_6", "How SQLite scales read concurrency"),
+    "demo-7": t("demo_title_7", "Books to read next"),
+    "demo-8": t("demo_title_8", "A visual guide to CSS grid"),
+  };
+}
+
 // Only inline images made by server.py are ever used as <img src> (never a remote URL).
 const inlineImage = (uri) => (typeof uri === "string" && uri.startsWith("data:image/") ? uri : "");
 
@@ -151,6 +166,7 @@ export default function render(shadow, ctx) {
     pdf: t("domain_pdf", "PDF"),
   };
   const items = Array.isArray(data.items) ? data.items : [];
+  const demo = data.demo ? demoTitles(t) : {};
   const roomy = size === "md" || size === "lg"; // thumbnails never at xs/sm
   const rows = items.map((it, i) => {
     const where = it.type === "link" ? it.domain : typeLabels[it.type] || it.domain;
@@ -169,7 +185,7 @@ export default function render(shadow, ctx) {
     const lead = `
         <div class="list-lead">
           ${icon}
-          <span class="list-title">${esc(it.title)}</span>
+          <span class="list-title">${esc(demo[it.id] ?? it.title)}</span>
         </div>`;
     const extra = (summary ? `<p class="kk-summary u-muted">${esc(summary)}</p>` : "")
       + (tags.length ? `<div class="kk-tags u-muted">${tags.map((x) => esc(`#${x}`)).join(" ")}</div>` : "");
