@@ -11,6 +11,7 @@
   "not_configured": "not configured",
   "not_configured_help": "Add a Karakeep Instance under Plugins → Karakeep Core",
   "stale": "stale",
+  "count_capped": "{n}+",
   "err_core_missing": "Karakeep Core is not installed or is disabled",
   "err_instance_missing": "This Karakeep Instance no longer exists",
   "err_list_unset": "Choose a List in this cell's options",
