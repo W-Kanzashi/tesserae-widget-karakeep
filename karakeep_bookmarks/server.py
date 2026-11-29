@@ -401,15 +401,24 @@ def _read_cache(path: Path | None) -> dict | None:
 
 
 def _write_cache(path: Path | None, data: dict) -> None:
-    if path is None:
-        return
+    if path is not None:
+        _write_atomic(path, json.dumps(data).encode("utf-8"))
+
+
+def _write_atomic(path: Path, data: bytes) -> None:
+    """Write via a unique temp file + ``os.replace``: concurrent renders and image
+    workers never read half a file. Errors are swallowed: a read-only data dir only
+    costs resilience, never the render."""
+    tmp = path.with_name(f".{path.name}.{secrets.token_hex(4)}.tmp")
     try:
         path.parent.mkdir(parents=True, exist_ok=True)
-        tmp = path.with_name(f".{path.name}.{secrets.token_hex(4)}.tmp")
-        tmp.write_text(json.dumps(data), encoding="utf-8")
-        os.replace(tmp, path)  # atomic: concurrent renders never read half a file
+        tmp.write_bytes(data)
+        os.replace(tmp, path)
     except OSError:
-        pass  # a read-only data dir only costs resilience, never the render
+        try:
+            tmp.unlink(missing_ok=True)
+        except OSError:
+            pass
 
 
 # --------------------------------------------------------------------------- Sources
@@ -602,16 +611,27 @@ def _with_extras(rows: list[dict], bookmarks: list[dict], options: dict, ctx: di
             if pillow and candidates:
                 jobs.append((row, "thumbnail", candidates))
     if jobs:
-        _run_image_jobs(jobs, ctx, core, instance, started + EXTRAS_DEADLINE)
+        cache = Path(str(ctx["data_dir"])) / CACHE_DIR if ctx.get("data_dir") else None
+        _run_image_jobs(jobs, _ImageFetch(core, instance, started + EXTRAS_DEADLINE, cache))
     return rows
 
 
-def _run_image_jobs(jobs: list, ctx: dict, core, instance: dict, deadline: float) -> None:
-    cache = Path(str(ctx["data_dir"])) / CACHE_DIR if ctx.get("data_dir") else None
+class _ImageFetch:
+    """What every image download of one render shares: the core and Instance (for
+    stored assets), the render's deadline (``time.monotonic()``) and the on-disk cache
+    dir (None = no caching)."""
 
+    def __init__(self, core, instance: dict, deadline: float, cache: Path | None) -> None:
+        self.core = core
+        self.instance = instance
+        self.deadline = deadline
+        self.cache = cache
+
+
+def _run_image_jobs(jobs: list, fetch: _ImageFetch) -> None:
     def job(key: str, candidates: list) -> str:
         for kind, ref in candidates:
-            uri = _image_data_uri(key, kind, ref, cache, core, instance, deadline)
+            uri = _image_data_uri(fetch, key, kind, ref)
             if uri:
                 return uri
         return ""
@@ -619,7 +639,7 @@ def _run_image_jobs(jobs: list, ctx: dict, core, instance: dict, deadline: float
     pool = ThreadPoolExecutor(max_workers=IMAGE_WORKERS)
     try:
         futures = {pool.submit(job, key, cands): (row, key) for row, key, cands in jobs}
-        done, _ = wait(futures, timeout=max(0.0, deadline - time.monotonic()))
+        done, _ = wait(futures, timeout=max(0.0, fetch.deadline - time.monotonic()))
         for fut in done:
             row, key = futures[fut]
             try:
@@ -630,39 +650,37 @@ def _run_image_jobs(jobs: list, ctx: dict, core, instance: dict, deadline: float
         pool.shutdown(wait=False, cancel_futures=True)
 
 
-def _image_data_uri(key: str, kind: str, ref: str, cache: Path | None,
-                    core, instance: dict, deadline: float) -> str:
+def _image_data_uri(fetch: _ImageFetch, key: str, kind: str, ref: str) -> str:
     """One candidate image as a data: URI ("" when unavailable), cached on disk."""
     fmt = "png" if key == "favicon" else "jpeg"
     # Stored assets are keyed by Instance + asset id (immutable); remote images by URL.
-    ident = f"{key}|{kind}|{instance['base_url'] if kind == 'asset' else ''}|{ref}"
+    ident = f"{key}|{kind}|{fetch.instance['base_url'] if kind == 'asset' else ''}|{ref}"
+    cache = fetch.cache
     path = cache / f"{hashlib.sha1(ident.encode('utf-8')).hexdigest()}.{fmt}" if cache else None
     if path is not None and path.is_file():
         try:
             return _data_uri(fmt, path.read_bytes())
         except OSError:
             pass
-    timeout = min(IMAGE_TIMEOUT, deadline - time.monotonic())
+    timeout = min(IMAGE_TIMEOUT, fetch.deadline - time.monotonic())
     if timeout <= 0.1:
         return ""
-    raw = _download_asset(core, instance, ref, timeout) if kind == "asset" else _download_remote(ref, timeout)
+    raw = _download_asset(fetch, ref, timeout) if kind == "asset" else _download_remote(ref, timeout)
     small = _shrink(raw, key) if raw else None
     if not small:
         return ""
     if path is not None:
-        try:
-            path.parent.mkdir(parents=True, exist_ok=True)
-            path.write_bytes(small)
-        except OSError:
-            pass
+        _write_atomic(path, small)  # image workers may write the same file concurrently
     return _data_uri(fmt, small)
 
 
-def _download_asset(core, instance: dict, asset_id: str, timeout: float) -> bytes | None:
-    """A stored asset from the Instance itself: the only image request that carries the API Key."""
+def _download_asset(fetch: _ImageFetch, asset_id: str, timeout: float) -> bytes | None:
+    """A stored asset from the Instance itself: the only image request that carries the API Key
+    (and only to the Instance's own origin: the core client drops it on a cross-origin redirect)."""
+    core = fetch.core
     quoted = urllib.parse.quote(asset_id, safe="")
     try:
-        return core.client_for(instance, timeout=timeout).get_bytes(f"/assets/{quoted}", IMAGE_MAX_BYTES)
+        return core.client_for(fetch.instance, timeout=timeout).get_bytes(f"/assets/{quoted}", IMAGE_MAX_BYTES)
     except core.KarakeepError:  # 403 without assets:read, 404, too large, unreachable
         return None
 
