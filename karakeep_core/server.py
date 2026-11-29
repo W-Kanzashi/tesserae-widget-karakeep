@@ -16,9 +16,12 @@ widgets (``karakeep_feeds``, ``karakeep_stats``) reuse them:
   ``None``. Server-side use only: never put the result in a render payload.
 - ``choices(name, options=None)`` -> dropdown rows ``{"value", "label"}`` for a
   widget's ``choices_from`` key (widgets export their own ``choices`` and
-  delegate here). ``"instances"`` lists Instances, or one ``note: True`` hint row
-  when there are none; unknown names give ``[]``. ``options`` is the cell's
-  saved options (Tesserae ≥ 0.514) and may be empty.
+  delegate here). ``"instances"`` lists Instances; ``"lists"``/``"tags"`` list
+  the Lists ("Parent / Child" labels) / Tags of the cell's Instance
+  (``options["instance"]``, or the first Instance when empty), sorted by label.
+  Problems (no Instances, Instance removed, Karakeep error, nothing to list)
+  give one ``note: True`` hint row; unknown names give ``[]``. ``options`` is
+  the cell's saved options (Tesserae ≥ 0.514) and may be empty.
 - ``client_for(instance, timeout=4.0)`` -> ``KarakeepClient`` for an Instance
   returned by ``get_instance``.
 - ``KarakeepClient(base_url, api_key, timeout=4.0)``: thin read-only client for
@@ -114,9 +117,64 @@ def choices(name: str, options: dict | None = None) -> list[dict[str, Any]]:
     """Dropdown rows for widgets' ``choices_from`` keys. See module docstring."""
     if name == "instances":
         rows: list[dict[str, Any]] = [{"value": i["id"], "label": i["name"]} for i in list_instances()]
-        return rows or [{"value": "", "label": "Add a Karakeep Instance under Plugins → Karakeep Core.",
-                         "note": True}]
+        return rows or [_note("Add a Karakeep Instance under Plugins → Karakeep Core.")]
+    if name in _REMOTE_CHOICES:
+        return _remote_choices(name, options or {})
     return []
+
+
+CHOICES_TIMEOUT = 3.0  # the editor waits on this; keep it snappy
+
+
+def _note(label: str) -> dict[str, Any]:
+    return {"value": "", "label": label, "note": True}
+
+
+def _list_rows(body: Any) -> list[dict[str, str]]:
+    """``GET /lists`` -> rows labelled "Parent / Child" for nested Lists, sorted by label."""
+    items = body.get("lists") if isinstance(body, dict) else None
+    lists = {str(i["id"]): i for i in items or [] if isinstance(i, dict) and i.get("id")}
+
+    def label(item: dict, depth: int = 0) -> str:
+        name = str(item.get("name") or item["id"])
+        parent = lists.get(str(item.get("parentId") or ""))
+        return f"{label(parent, depth + 1)} / {name}" if parent and depth < 10 else name
+
+    rows = [{"value": lid, "label": label(item)} for lid, item in lists.items()]
+    return sorted(rows, key=lambda r: r["label"].casefold())
+
+
+def _tag_rows(body: Any) -> list[dict[str, str]]:
+    """``GET /tags`` (no query: older servers lack sort/limit) -> rows sorted by name."""
+    items = body.get("tags") if isinstance(body, dict) else None
+    rows = [{"value": str(i["id"]), "label": str(i.get("name") or i["id"])}
+            for i in items or [] if isinstance(i, dict) and i.get("id")]
+    return sorted(rows, key=lambda r: r["label"].casefold())
+
+
+# choices_from key -> (Karakeep path, response -> rows). Add "feeds" here.
+_REMOTE_CHOICES = {
+    "lists": ("/lists", _list_rows),
+    "tags": ("/tags", _tag_rows),
+}
+
+
+def _remote_choices(name: str, options: dict) -> list[dict[str, Any]]:
+    """Rows fetched from the cell's Instance: ``options["instance"]``, or the first
+    Instance when it is empty/missing (hosts < 0.514 pass no options)."""
+    instances = list_instances()
+    if not instances:
+        return [_note("Add a Karakeep Instance under Plugins → Karakeep Core.")]
+    wanted = str(options.get("instance") or "") or instances[0]["id"]
+    instance = get_instance(wanted)
+    if instance is None:
+        return [_note("This Karakeep Instance no longer exists. Pick another one and save.")]
+    path, to_rows = _REMOTE_CHOICES[name]
+    try:
+        rows = to_rows(client_for(instance, timeout=CHOICES_TIMEOUT).get_json(path))
+    except KarakeepError as err:
+        return [_note(f"Couldn't load {name} from {instance['name']}: {err.message}")]
+    return rows or [_note(f"No {name} on {instance['name']} yet.")]
 
 
 # --------------------------------------------------------------------------- HTTP client

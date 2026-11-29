@@ -26,6 +26,10 @@ function errorMessage(data, t) {
   const known = {
     core_missing: t("err_core_missing", "Karakeep Core is not installed or is disabled"),
     instance_missing: t("err_instance_missing", "This Karakeep Instance no longer exists"),
+    list_unset: t("err_list_unset", "Choose a List in this cell's options"),
+    list_missing: t("err_list_missing", "This List no longer exists. Pick another one in this cell's options"),
+    tag_unset: t("err_tag_unset", "Choose a Tag in this cell's options"),
+    tag_missing: t("err_tag_missing", "This Tag no longer exists. Pick another one in this cell's options"),
     unreachable: t("err_unreachable", "Can't reach Karakeep"),
     unauthorized: t("err_unauthorized", "API key rejected"),
     forbidden: t("err_forbidden", "API key lacks a required scope"),
@@ -35,6 +39,18 @@ function errorMessage(data, t) {
   // Host-made errors (timeout, capability) carry no error_code: show them as-is.
   return known[data.error_code] || String(data.error);
 }
+
+// Header: the Title option if set, else the Source's name ("Favourites", the List name, "#tag").
+function header(data, t) {
+  if (data.title) return String(data.title);
+  const name = String(data.source_name ?? "");
+  if (data.source === "favourites") return t("source_favourites", "Favourites");
+  if (data.source === "list" && name) return name;
+  if (data.source === "tag" && name) return `#${name}`;
+  return t("source_all", "Bookmarks");
+}
+
+const SOURCE_ICONS = { favourites: "star", list: "list-bullets", tag: "tag" };
 
 // Drop trailing rows until the list fits the cell (the shell clips but never trims).
 function fitRows(shadow) {
@@ -95,7 +111,7 @@ export default function render(shadow, ctx) {
     ? `<span class="w-title-meta" title="${esc(t("not_configured_help", "Add a Karakeep Instance under Plugins → Karakeep Core"))}">${esc(t("not_configured", "not configured"))}</span>`
     : "";
 
-  shadow.innerHTML = shell("bookmarks-simple", t("source_all", "Bookmarks"),
+  shadow.innerHTML = shell(SOURCE_ICONS[data.source] || "bookmarks-simple", header(data, t),
     rows
       ? `<div class="w-body list-body">${rows}</div>`
       : `<div class="w-body"><p class="u-muted">${esc(t("empty", "Nothing here yet."))}</p></div>`,

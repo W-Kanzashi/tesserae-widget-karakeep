@@ -1,6 +1,7 @@
 {
   "title": "Karakeep",
   "source_all": "Bookmarks",
+  "source_favourites": "Favourites",
   "empty": "Nothing here yet.",
   "domain_note": "note",
   "domain_image": "image",
@@ -9,11 +10,24 @@
   "not_configured_help": "Add a Karakeep Instance under Plugins → Karakeep Core",
   "err_core_missing": "Karakeep Core is not installed or is disabled",
   "err_instance_missing": "This Karakeep Instance no longer exists",
+  "err_list_unset": "Choose a List in this cell's options",
+  "err_list_missing": "This List no longer exists. Pick another one in this cell's options",
+  "err_tag_unset": "Choose a Tag in this cell's options",
+  "err_tag_missing": "This Tag no longer exists. Pick another one in this cell's options",
   "err_unreachable": "Can't reach Karakeep",
   "err_unauthorized": "API key rejected",
   "err_forbidden": "API key lacks a required scope",
   "err_not_found": "Not found on Karakeep",
   "err_other": "Karakeep returned an error",
   "cell_options.instance.label": "Instance",
-  "cell_options.instance.help": "Which Karakeep Instance this cell shows; empty means the first Instance. Add, rename or test Instances under Plugins → Karakeep Core."
+  "cell_options.instance.help": "Which Karakeep Instance this cell shows; empty means the first Instance. Add, rename or test Instances under Plugins → Karakeep Core.",
+  "cell_options.source.label": "Source",
+  "cell_options.source.help": "Which Bookmarks this cell shows.",
+  "cell_options.list_id.label": "List",
+  "cell_options.list_id.help": "Choices come from the selected Instance. After changing the Instance, save and reopen this cell to refresh them.",
+  "cell_options.tag_id.label": "Tag",
+  "cell_options.tag_id.help": "Choices come from the selected Instance. After changing the Instance, save and reopen this cell to refresh them.",
+  "cell_options.title.label": "Title",
+  "cell_options.title.help": "Header text. Leave blank to use the Source's name.",
+  "cell_options.title.placeholder": "Source name"
 }

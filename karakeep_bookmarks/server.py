@@ -1,13 +1,17 @@
 """karakeep_bookmarks: newest Bookmarks from one Karakeep Instance.
 
 ``fetch()`` resolves the cell's Instance through ``karakeep_core`` (via the live
-plugin registry; this plugin never stores credentials), asks Karakeep for the
-newest Bookmarks and returns a render payload for ``client.js``. It never
+plugin registry; this plugin never stores credentials), maps the cell's Source
+(All, Favourites, a List, a Tag; see ``_SOURCE_REQUESTS``) to a Karakeep request
+for the newest Bookmarks and returns a render payload for ``client.js``. It never
 raises. The payload carries codes and raw values only (the server has no
 locale); ``client.js`` translates and formats them.
 
 Payload (list):
-    {"source": "all", "instance": "<Instance name>",
+    {"source": "all" | "favourites" | "list" | "tag",
+     "source_name": "<List/tag name; empty for All/Favourites>",
+     "title": "<Title option, stripped; empty = header from the Source>",
+     "instance": "<Instance name>",
      "items": [{"id", "title", "domain", "type", "created_at"}]}
     ``type`` is the Bookmark Type: "link" | "note" | "image" | "pdf" | "unknown";
     ``domain`` is the link's host (empty for other types); ``created_at`` is ISO.
@@ -15,7 +19,8 @@ Payload (demo, before any Instance exists; no network calls):
     the list payload with ``"demo": true`` and ``"instance": ""``.
 Payload (failure):
     {"error": "<English fallback>", "error_code": "<code>"}
-    codes: core_missing, instance_missing, and the core client's
+    codes: core_missing, instance_missing, list_unset,
+    list_missing, tag_unset, tag_missing, and the core client's
     error kinds (unreachable, unauthorized, forbidden, not_found, other).
 """
 from __future__ import annotations
@@ -28,6 +33,7 @@ from flask import current_app
 
 CORE_ID = "karakeep_core"
 DEFAULT_MAX_ITEMS = 20
+BASE_PARAMS = {"limit": DEFAULT_MAX_ITEMS, "sortOrder": "desc", "includeContent": "false"}
 
 
 def _core():
@@ -62,12 +68,15 @@ def fetch(options: dict, settings: dict, *, ctx: dict) -> dict:
     if instance is None:
         return _error("instance_missing", "This Karakeep Instance no longer exists.")
 
+    source = str(options.get("source") or "all")
+    if source not in _SOURCE_REQUESTS:
+        source = "all"
+    client = core.client_for(instance)
     try:
-        body = core.client_for(instance).get_json("/bookmarks", {
-            "limit": DEFAULT_MAX_ITEMS,
-            "sortOrder": "desc",
-            "includeContent": "false",
-        })
+        plan = _SOURCE_REQUESTS[source](core, client, options)
+        if "error_code" in plan:
+            return plan
+        body = client.get_json(plan["path"], {**plan.get("params", {}), **BASE_PARAMS})
     except core.KarakeepError as err:
         return _error(err.kind, err.message)
 
@@ -75,10 +84,64 @@ def fetch(options: dict, settings: dict, *, ctx: dict) -> dict:
     bookmarks = [b for b in raw if isinstance(b, dict)] if isinstance(raw, list) else []
     bookmarks.sort(key=lambda b: str(b.get("createdAt") or ""), reverse=True)
     return {
-        "source": "all",
+        "source": source,
+        "source_name": plan.get("name", ""),
+        "title": str(options.get("title") or "").strip(),
         "instance": instance["name"],
         "items": [_row(b) for b in bookmarks[:DEFAULT_MAX_ITEMS]],
     }
+
+
+# --------------------------------------------------------------------------- Sources
+# Each Source maps the cell's options to one Karakeep listing request:
+# ``plan(core, client, options) -> {"path", "params"?, "name"?}`` or an error
+# payload; it may raise ``core.KarakeepError``.
+# ``name`` is the Source's display name for the header (List name, tag name);
+# All/Favourites have none (client.js translates them). Options that belong to
+# other Sources are ignored (``show_if`` keeps hidden values).
+
+def _plan_all(core, client, options: dict) -> dict:
+    return {"path": "/bookmarks"}
+
+
+def _plan_favourites(core, client, options: dict) -> dict:
+    return {"path": "/bookmarks", "params": {"favourited": "true"}}
+
+
+def _plan_list(core, client, options: dict) -> dict:
+    return _plan_collection(core, client, "list", options.get("list_id"))
+
+
+def _plan_tag(core, client, options: dict) -> dict:
+    return _plan_collection(core, client, "tag", options.get("tag_id"))
+
+
+def _plan_collection(core, client, kind: str, wanted: Any) -> dict:
+    """A List or Tag Source: look up its name (header), then list its Bookmarks.
+
+    The lookup doubles as the existence check: an unknown List 404s everywhere,
+    but an unknown Tag's bookmarks come back 200 + empty, so only ``/tags/{id}`` tells.
+    """
+    noun = kind.capitalize()
+    if not str(wanted or ""):
+        return _error(f"{kind}_unset", f"Choose a {noun} in this cell's options.")
+    quoted = urllib.parse.quote(str(wanted), safe="")
+    try:
+        found = client.get_json(f"/{kind}s/{quoted}")
+    except core.KarakeepError as err:
+        if err.kind == "not_found":
+            return _error(f"{kind}_missing", f"This {noun} no longer exists. Pick another one in this cell's options.")
+        raise
+    name = str(found.get("name") or "") if isinstance(found, dict) else ""
+    return {"path": f"/{kind}s/{quoted}/bookmarks", "name": name}
+
+
+_SOURCE_REQUESTS = {
+    "all": _plan_all,
+    "favourites": _plan_favourites,
+    "list": _plan_list,
+    "tag": _plan_tag,
+}
 
 
 def _row(bookmark: dict[str, Any]) -> dict[str, str]:
