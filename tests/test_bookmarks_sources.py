@@ -214,3 +214,17 @@ def test_search_query_follows_the_search_offset_cursor(host, fake_karakeep):
     assert "cursor" not in first["query"]
     assert second["query"]["cursor"] == "2"
     assert second["query"]["q"] == "is:link" and second["query"]["sortOrder"] == "desc"
+
+
+def test_search_sources_explain_when_karakeep_search_is_not_configured(host, fake_karakeep):
+    # Without Meilisearch Karakeep throws "Search functionality is not configured",
+    # which production servers mask as a plain 500.
+    _serve_feeds_and_search(fake_karakeep)
+    fake_karakeep.route("/api/v1/bookmarks/search", status=500, text="Internal server error")
+    host.add_instance("Home", fake_karakeep.base_url)
+
+    by_query = host.fetch({"source": "search", "query": "#rust"})
+    by_feed = host.fetch({"source": "feed", "feed_id": "__all__"})
+
+    assert by_query["error_code"] == by_feed["error_code"] == "search_unavailable"
+    assert "Meilisearch" in by_query["error"]

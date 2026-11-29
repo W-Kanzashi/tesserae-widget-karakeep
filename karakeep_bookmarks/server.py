@@ -73,7 +73,14 @@ def fetch(options: dict, settings: dict, *, ctx: dict) -> dict:
         plan = _SOURCE_REQUESTS[source](core, client, options)
         if "error_code" in plan:
             return plan
-        bookmarks = _bookmarks(client, plan)
+        try:
+            bookmarks = _bookmarks(client, plan)
+        except core.KarakeepError as err:
+            # Karakeep without Meilisearch fails every search with a (masked) 500.
+            if plan.get("paged") and err.status == 500:
+                return _error("search_unavailable",
+                              "Search isn't available on this Karakeep (is Meilisearch configured?).")
+            raise
     except core.KarakeepError as err:
         return _error(err.kind, err.message)
 
