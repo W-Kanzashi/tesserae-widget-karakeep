@@ -14,9 +14,17 @@ Payload (list):
                      Favourites and All feeds>",
      "title": "<Title option, stripped; empty = header from the Source>",
      "instance": "<Instance name>",
-     "items": [{"id", "title", "domain", "type", "created_at"}]}
+     "items": [{"id", "title", "domain", "type", "created_at",
+                "tags"?, "summary"?, "favicon"?, "thumbnail"?}]}
     ``type`` is the Bookmark Type: "link" | "note" | "image" | "pdf" | "unknown";
     ``domain`` is the link's host (empty for other types); ``created_at`` is ISO.
+    Row extras (see ``_with_extras``) are present only when their toggle is on:
+    ``tags`` (names, human first), ``summary`` (AI summary, "" if none),
+    ``favicon`` / ``thumbnail`` (``data:`` URI, "" if unavailable); ``thumbnail``
+    only for md/lg cells.
+Payload (stale; a Karakeep error after an earlier success, see ``_cached``):
+    the last good list payload plus
+    ``"stale": {"age_s": <seconds since that fetch>, "error_code": "<why>"}``.
 Payload (demo, before any Instance exists; no network calls):
     the list payload with ``"demo": true`` and ``"instance": ""``.
 Payload (failure):
@@ -25,12 +33,24 @@ Payload (failure):
     list_missing, tag_unset, tag_missing, feed_unset, feed_missing,
     feed_unsearchable, query_unset, search_unavailable, and the core client's
     error kinds (unreachable, unauthorized, forbidden, not_found, other).
+    Only the core client's kinds fall back to a stale payload; configuration
+    errors always show their card.
 """
 from __future__ import annotations
 
+import base64
+import hashlib
+import io
+import json
+import os
+import secrets
 import time
+import urllib.error
 import urllib.parse
+import urllib.request
+from concurrent.futures import ThreadPoolExecutor, wait
 from datetime import datetime, timedelta, timezone
+from pathlib import Path
 from typing import Any
 
 from flask import current_app
@@ -62,6 +82,7 @@ def choices(name: str, options: dict | None = None) -> list[dict[str, Any]]:
 
 
 def fetch(options: dict, settings: dict, *, ctx: dict) -> dict:
+    started = time.monotonic()
     core = _core()
     if core is None:
         return _error("core_missing", "Karakeep Core is not installed or is disabled.")
@@ -73,13 +94,17 @@ def fetch(options: dict, settings: dict, *, ctx: dict) -> dict:
     instance = core.get_instance(wanted or instances[0]["id"])
     if instance is None:
         return _error("instance_missing", "This Karakeep Instance no longer exists.")
+    return _cached(ctx, options, instance["id"], lambda: _fetch_bookmarks(core, instance, options, ctx, started))
 
+
+def _fetch_bookmarks(core, instance: dict, options: dict, ctx: dict, started: float) -> dict:
+    """One live fetch for a resolved Instance: a list payload or an error payload."""
     source = str(options.get("source") or "all")
     if source not in _SOURCE_REQUESTS:
         source = "all"
     filters = Filters.from_options(options)
     max_items = _max_items(options.get("max_items"))
-    deadline = time.monotonic() + FETCH_BUDGET_S
+    deadline = started + FETCH_BUDGET_S
     client = core.client_for(instance, timeout=REQUEST_TIMEOUT_S)
     try:
         plan = _SOURCE_REQUESTS[source](core, client, options)
@@ -102,7 +127,7 @@ def fetch(options: dict, settings: dict, *, ctx: dict) -> dict:
         "source_name": plan.get("name", ""),
         "title": str(options.get("title") or "").strip(),
         "instance": instance["name"],
-        "items": [_row(b) for b in bookmarks],
+        "items": _with_extras([_row(b) for b in bookmarks], bookmarks, options, ctx, core, instance, started),
     }
 
 
@@ -270,6 +295,89 @@ def fetch_filtered(client, plan: dict, filters: Filters, limit: int, *,
     return rows[:limit], len(rows) > limit or bool(cursor)
 
 
+# --------------------------------------------------------------------------- Refresh & resilience
+# The last good payload of every cell is persisted in the widget's data dir
+# (``cache_<key>.json``, atomic write), whatever the Refresh option. The key hashes
+# the resolved Instance id, the size name and this widget's own cell options
+# (from plugin.json, minus ``refresh``); never the API Key or host-injected options.
+# Refresh "dashboard" (default) fetches on every render; "5"/"15"/"60" minutes
+# serve the cached payload within that TTL unless Tesserae passes ``ctx["fresh"]``.
+# When a fetch fails with a Karakeep error (``_STALE_OK``) and a payload is cached,
+# that payload is served with ``"stale": {"age_s", "error_code"}``. Configuration
+# errors (core/Instance removed, List/Tag unset or missing, ...) are never hidden
+# behind old data, so a removed Instance always shows its error card.
+
+REFRESH_MINUTES = {"dashboard": 0, "5": 5, "15": 15, "60": 60}
+_STALE_OK = frozenset({"unreachable", "unauthorized", "forbidden", "not_found", "other"})
+_OWN_OPTIONS = tuple(
+    o["name"] for o in json.loads((Path(__file__).with_name("plugin.json")).read_text(encoding="utf-8"))
+    .get("cell_options", []) if o.get("name") != "refresh"
+)
+
+
+def _cached(ctx: dict, options: dict, instance_id: str, live) -> dict:
+    path = _cache_path(ctx, options, instance_id)
+    cached = _read_cache(path)
+    now = time.time()
+    ttl = REFRESH_MINUTES.get(str(options.get("refresh") or "dashboard"), 0) * 60
+    if cached and ttl and not ctx.get("fresh") and 0 <= now - cached["fetched_at"] < ttl:
+        return cached["payload"]
+    payload = live()
+    if "error" not in payload:
+        _write_cache(path, {"fetched_at": now, "payload": payload})
+        return payload
+    if cached and payload.get("error_code") in _STALE_OK:
+        age = max(0, int(now - cached["fetched_at"]))
+        return {**cached["payload"], "stale": {"age_s": age, "error_code": payload["error_code"]}}
+    return payload
+
+
+def _size_name(ctx: dict) -> str:
+    """The client's size rule (longer side <=200 xs, <=400 sm, <=700 md, else lg)."""
+    try:
+        side = max(int(ctx.get("cell_w") or 0), int(ctx.get("cell_h") or 0))
+    except (TypeError, ValueError):
+        side = 0
+    if side <= 0:
+        return "md"
+    return "xs" if side <= 200 else "sm" if side <= 400 else "md" if side <= 700 else "lg"
+
+
+def _cache_path(ctx: dict, options: dict, instance_id: str) -> Path | None:
+    data_dir = ctx.get("data_dir")
+    if not data_dir:
+        return None
+    key = json.dumps({"instance": instance_id, "size": _size_name(ctx),
+                      "options": {k: options.get(k) for k in _OWN_OPTIONS if k != "instance"}},
+                     sort_keys=True, default=str)
+    return Path(data_dir) / f"cache_{hashlib.sha1(key.encode('utf-8')).hexdigest()[:16]}.json"
+
+
+def _read_cache(path: Path | None) -> dict | None:
+    if path is None:
+        return None
+    try:
+        data = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return None
+    if (isinstance(data, dict) and isinstance(data.get("payload"), dict)
+            and isinstance(data.get("fetched_at"), (int, float))):
+        return data
+    return None
+
+
+def _write_cache(path: Path | None, data: dict) -> None:
+    if path is None:
+        return
+    try:
+        path.parent.mkdir(parents=True, exist_ok=True)
+        tmp = path.with_name(f".{path.name}.{secrets.token_hex(4)}.tmp")
+        tmp.write_text(json.dumps(data), encoding="utf-8")
+        os.replace(tmp, path)  # atomic: concurrent renders never read half a file
+    except OSError:
+        pass  # a read-only data dir only costs resilience, never the render
+
+
 # --------------------------------------------------------------------------- Sources
 # Each Source maps the cell's options to one Karakeep listing request:
 # ``plan(core, client, options) -> {"path", "params"?, "name"?}`` or an error
@@ -406,6 +514,189 @@ def _domain(url: str) -> str:
         return ""
     netloc = netloc.rsplit("@", 1)[-1].lower()
     return netloc[4:] if netloc.startswith("www.") else netloc
+
+
+
+# --------------------------------------------------------------------------- row extras
+# Opt-in extras (cell toggles under "More options"), all off by default. Images
+# are downscaled with Pillow and inlined as data: URIs (the panel may be offline
+# and the payload is embedded in the page); without Pillow they are omitted and
+# never fetched. Thumbnails: the stored banner asset (Karakeep, with the API
+# Key) -> the page's remote preview image (any host, never with the API Key) ->
+# none. Every fetch is bounded: <= MAX_TIMEOUT per request, the whole render
+# within EXTRAS_DEADLINE of fetch() starting, IMAGE_MAX_BYTES per download.
+
+EXTRAS_DEADLINE = 8.0  # s since fetch() started; Tesserae's page budget is 12 s
+IMAGE_TIMEOUT = 4.0
+IMAGE_MAX_BYTES = 5 * 1024 * 1024
+IMAGE_WORKERS = 4
+THUMB_BOX = (192, 128)
+THUMB_QUALITY = 70
+FAVICON_BOX = (32, 32)
+CACHE_DIR = "images"
+REMOTE_USER_AGENT = "Mozilla/5.0 (compatible; Tesserae karakeep_bookmarks)"
+
+
+def _with_extras(rows: list[dict], bookmarks: list[dict], options: dict, ctx: dict,
+                 core, instance: dict, started: float) -> list[dict]:
+    want = {k: _on(options.get(f"show_{k}")) for k in ("tags", "summary", "favicon", "thumbnails")}
+    want["thumbnails"] = want["thumbnails"] and _roomy(ctx)
+    if not any(want.values()):
+        return rows
+    pillow = _pillow()
+    jobs: list[tuple[dict, str, list]] = []  # (row, key, candidates)
+    for row, bm in zip(rows, bookmarks):
+        content = bm.get("content") if isinstance(bm.get("content"), dict) else {}
+        if want["tags"]:
+            tags = bm.get("tags") if isinstance(bm.get("tags"), list) else []
+            row["tags"] = [str(t["name"]) for t in tags if isinstance(t, dict) and t.get("name")]
+        if want["summary"]:
+            summary = bm.get("summary")
+            row["summary"] = summary.strip() if isinstance(summary, str) else ""
+        if want["favicon"]:
+            row["favicon"] = ""
+            if pillow and _http_url(content.get("favicon")):
+                jobs.append((row, "favicon", [("remote", content["favicon"])]))
+        if want["thumbnails"]:
+            row["thumbnail"] = ""
+            candidates = []
+            if content.get("type") == "link":
+                if content.get("imageAssetId"):
+                    candidates.append(("asset", str(content["imageAssetId"])))
+                if _http_url(content.get("imageUrl")):
+                    candidates.append(("remote", content["imageUrl"]))
+            if pillow and candidates:
+                jobs.append((row, "thumbnail", candidates))
+    if jobs:
+        _run_image_jobs(jobs, ctx, core, instance, started + EXTRAS_DEADLINE)
+    return rows
+
+
+def _run_image_jobs(jobs: list, ctx: dict, core, instance: dict, deadline: float) -> None:
+    cache = Path(str(ctx["data_dir"])) / CACHE_DIR if ctx.get("data_dir") else None
+
+    def job(key: str, candidates: list) -> str:
+        for kind, ref in candidates:
+            uri = _image_data_uri(key, kind, ref, cache, core, instance, deadline)
+            if uri:
+                return uri
+        return ""
+
+    pool = ThreadPoolExecutor(max_workers=IMAGE_WORKERS)
+    try:
+        futures = {pool.submit(job, key, cands): (row, key) for row, key, cands in jobs}
+        done, _ = wait(futures, timeout=max(0.0, deadline - time.monotonic()))
+        for fut in done:
+            row, key = futures[fut]
+            try:
+                row[key] = fut.result()
+            except Exception:  # noqa: BLE001 - an extra never breaks the cell
+                row[key] = ""
+    finally:
+        pool.shutdown(wait=False, cancel_futures=True)
+
+
+def _image_data_uri(key: str, kind: str, ref: str, cache: Path | None,
+                    core, instance: dict, deadline: float) -> str:
+    """One candidate image as a data: URI ("" when unavailable), cached on disk."""
+    fmt = "png" if key == "favicon" else "jpeg"
+    # Stored assets are keyed by Instance + asset id (immutable); remote images by URL.
+    ident = f"{key}|{kind}|{instance['base_url'] if kind == 'asset' else ''}|{ref}"
+    path = cache / f"{hashlib.sha1(ident.encode('utf-8')).hexdigest()}.{fmt}" if cache else None
+    if path is not None and path.is_file():
+        try:
+            return _data_uri(fmt, path.read_bytes())
+        except OSError:
+            pass
+    timeout = min(IMAGE_TIMEOUT, deadline - time.monotonic())
+    if timeout <= 0.1:
+        return ""
+    raw = _download_asset(core, instance, ref, timeout) if kind == "asset" else _download_remote(ref, timeout)
+    small = _shrink(raw, key) if raw else None
+    if not small:
+        return ""
+    if path is not None:
+        try:
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_bytes(small)
+        except OSError:
+            pass
+    return _data_uri(fmt, small)
+
+
+def _download_asset(core, instance: dict, asset_id: str, timeout: float) -> bytes | None:
+    """A stored asset from the Instance itself: the only image request that carries the API Key."""
+    quoted = urllib.parse.quote(asset_id, safe="")
+    try:
+        return core.client_for(instance, timeout=timeout).get_bytes(f"/assets/{quoted}", IMAGE_MAX_BYTES)
+    except core.KarakeepError:  # 403 without assets:read, 404, too large, unreachable
+        return None
+
+
+class _HttpOnlyRedirects(urllib.request.HTTPRedirectHandler):
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        return super().redirect_request(req, fp, code, msg, headers, newurl) if _http_url(newurl) else None
+
+
+_REMOTE_OPENER = urllib.request.build_opener(urllib.request.ProxyHandler({}), _HttpOnlyRedirects())
+
+
+def _download_remote(url: str, timeout: float) -> bytes | None:
+    """A third-party image (og:image, favicon): no credentials, http(s) only, size-capped."""
+    req = urllib.request.Request(url, headers={"Accept": "image/*", "User-Agent": REMOTE_USER_AGENT})
+    try:
+        with _REMOTE_OPENER.open(req, timeout=timeout) as resp:
+            raw = resp.read(IMAGE_MAX_BYTES + 1)
+    except Exception:  # noqa: BLE001 - HTTP errors, timeouts, TLS, bad URLs: just no image
+        return None
+    return raw if len(raw) <= IMAGE_MAX_BYTES else None
+
+
+def _shrink(raw: bytes, key: str) -> bytes | None:
+    """Downscale + re-encode (thumbnail: JPEG; favicon: PNG); None when undecodable."""
+    image_mod = _pillow()
+    if image_mod is None:
+        return None
+    try:
+        with image_mod.open(io.BytesIO(raw)) as im:
+            box = FAVICON_BOX if key == "favicon" else THUMB_BOX
+            im.draft("RGB", box)  # cheap JPEG pre-scale; no-op for other formats
+            im = im.convert("RGBA" if key == "favicon" else "RGB")
+            im.thumbnail(box)
+            buf = io.BytesIO()
+            if key == "favicon":
+                im.save(buf, format="PNG", optimize=True)
+            else:
+                im.save(buf, format="JPEG", quality=THUMB_QUALITY, optimize=True)
+            return buf.getvalue()
+    except Exception:  # noqa: BLE001 - corrupt, unsupported, decompression bomb
+        return None
+
+
+def _pillow():
+    """PIL.Image, or None when Pillow is unavailable (extras then quietly omit images)."""
+    try:
+        from PIL import Image
+    except ImportError:
+        return None
+    return Image
+
+
+def _data_uri(fmt: str, raw: bytes) -> str:
+    return f"data:image/{fmt};base64," + base64.b64encode(raw).decode("ascii")
+
+
+def _roomy(ctx: dict) -> bool:
+    """md/lg cell (see ``_size_name``; 0/unknown counts as md)."""
+    return _size_name(ctx) in ("md", "lg")
+
+
+def _on(value: Any) -> bool:
+    return value is True or str(value).strip().lower() in ("true", "1", "on", "yes")
+
+
+def _http_url(value: Any) -> bool:
+    return isinstance(value, str) and urllib.parse.urlsplit(value).scheme in ("http", "https")
 
 
 # --------------------------------------------------------------------------- demo

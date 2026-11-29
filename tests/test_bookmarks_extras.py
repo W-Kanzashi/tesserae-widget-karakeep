@@ -1,0 +1,246 @@
+"""Seam 1: opt-in row extras — tags, AI summary, favicon and thumbnails (md/lg only).
+
+Thumbnails prefer the stored banner (Karakeep asset, fetched with the API Key), fall
+back to the page's remote preview image (no API Key sent there) and are omitted when
+neither works or when Pillow is unavailable.
+"""
+from __future__ import annotations
+
+import base64
+import copy
+import io
+import json
+import sys
+import time
+from pathlib import Path
+
+import pytest
+from PIL import Image
+
+from conftest import fixture
+
+ROOT = Path(__file__).resolve().parent.parent
+BANNER_ID = "4d1c8a7e-2b3f-4e6a-9c5d-0a1b2c3d4e5f"
+BANNER_PATH = f"/api/v1/assets/{BANNER_ID}"
+EXTRAS = ("show_tags", "show_summary", "show_favicon", "show_thumbnails")
+SIZES = {"xs": (180, 180), "sm": (380, 240), "md": (640, 400), "lg": (1200, 800)}
+
+
+def _image(fmt: str = "PNG", size=(1200, 630), color=(200, 30, 30)) -> bytes:
+    buf = io.BytesIO()
+    Image.new("RGB", size, color).save(buf, format=fmt)
+    return buf.getvalue()
+
+
+def _decode(data_uri: str) -> Image.Image:
+    head, _, b64 = data_uri.partition(",")
+    assert head.startswith("data:image/") and head.endswith(";base64")
+    return Image.open(io.BytesIO(base64.b64decode(b64)))
+
+
+def _serve_link(fake_karakeep, remote_site, *, banner=True):
+    """One link Bookmark whose og:image and favicon live on ``remote_site``."""
+    bm = copy.deepcopy(fixture("GET_bookmarks_page1")["bookmarks"][0])
+    bm["content"]["imageUrl"] = f"{remote_site.base_url}/og/zero-cost.png"
+    bm["content"]["favicon"] = f"{remote_site.base_url}/favicon.ico"
+    if not banner:
+        bm["content"].pop("imageAssetId")
+    fake_karakeep.route("/api/v1/bookmarks", {"bookmarks": [bm], "nextCursor": None})
+    return bm
+
+
+def _size(name: str) -> dict:
+    w, h = SIZES[name]
+    return {"cell_w": w, "cell_h": h}
+
+
+def _paths(server) -> list[str]:
+    return [r["path"] for r in server.requests]
+
+
+# --------------------------------------------------------------------------- options
+
+def test_extras_are_boolean_toggles_off_by_default_under_more_options():
+    manifest = json.loads((ROOT / "karakeep_bookmarks" / "plugin.json").read_text(encoding="utf-8"))
+    opts = {o["name"]: o for o in manifest["cell_options"]}
+    for name in EXTRAS:
+        assert opts[name]["type"] == "boolean"
+        assert opts[name]["default"] is False
+        assert opts[name]["advanced"] is True
+
+
+def test_default_rows_carry_no_extras_and_fetch_no_images(host, fake_karakeep, remote_site):
+    _serve_link(fake_karakeep, remote_site)
+    host.add_instance("Home", fake_karakeep.base_url)
+
+    out = host.fetch({})
+
+    (item,) = out["items"]
+    assert not {"tags", "summary", "favicon", "thumbnail"} & set(item)
+    assert _paths(fake_karakeep) == ["/api/v1/bookmarks"]
+    assert remote_site.requests == []
+
+
+def test_tags_and_summary_when_enabled(host, fake_karakeep):
+    host.add_instance("Home", fake_karakeep.base_url)
+
+    out = host.fetch({"show_tags": True, "show_summary": True})
+
+    link, note = out["items"][0], out["items"][1]
+    assert link["tags"] == ["rust", "programming", "performance"]
+    assert link["summary"].startswith("A walkthrough of how Rust's zero-cost abstractions")
+    assert note["tags"] == ["todo"]
+    assert note["summary"] == ""
+
+
+# --------------------------------------------------------------------------- favicon
+
+def test_favicon_is_inlined_from_the_site_without_the_api_key(host, fake_karakeep, remote_site):
+    _serve_link(fake_karakeep, remote_site)
+    remote_site.route("/favicon.ico", raw=_image("ICO", (32, 32)), content_type="image/x-icon")
+    host.add_instance("Home", fake_karakeep.base_url)
+
+    out = host.fetch({"show_favicon": True})
+
+    icon = _decode(out["items"][0]["favicon"])
+    assert max(icon.size) <= 32
+    (req,) = remote_site.requests
+    assert req["path"] == "/favicon.ico"
+    assert req["auth"] is None
+
+
+def test_unavailable_favicon_is_omitted(host, fake_karakeep, remote_site):
+    _serve_link(fake_karakeep, remote_site)  # remote_site serves nothing: 404
+    host.add_instance("Home", fake_karakeep.base_url)
+
+    out = host.fetch({"show_favicon": True})
+
+    assert "error" not in out
+    assert out["items"][0]["favicon"] == ""
+
+
+# --------------------------------------------------------------------------- thumbnails
+
+@pytest.mark.parametrize("size", ["md", "lg"])
+def test_thumbnail_prefers_the_stored_banner_fetched_with_the_api_key(host, fake_karakeep, remote_site, size):
+    _serve_link(fake_karakeep, remote_site)
+    fake_karakeep.route(BANNER_PATH, raw=_image("PNG", color=(0, 0, 255)), content_type="image/png")
+    remote_site.route("/og/zero-cost.png", raw=_image("PNG", color=(255, 0, 0)), content_type="image/png")
+    host.add_instance("Home", fake_karakeep.base_url)
+
+    out = host.fetch({"show_thumbnails": True}, ctx=_size(size))
+
+    thumb = _decode(out["items"][0]["thumbnail"])
+    assert thumb.format == "JPEG"
+    assert thumb.width <= 200 and thumb.height <= 200  # downscaled from 1200x630
+    r, g, b = thumb.convert("RGB").getpixel((thumb.width // 2, thumb.height // 2))
+    assert b > 200 and r < 50  # the blue stored banner, not the red og:image
+    banner_reqs = [r for r in fake_karakeep.requests if r["path"] == BANNER_PATH]
+    assert len(banner_reqs) == 1 and banner_reqs[0]["auth"] == "Bearer good-key"
+    assert remote_site.requests == []
+
+
+def test_thumbnail_falls_back_to_the_remote_preview_image_without_the_api_key(host, fake_karakeep, remote_site):
+    _serve_link(fake_karakeep, remote_site)
+    fake_karakeep.route(BANNER_PATH, status=403, text="API key is missing required scope: assets:read")
+    remote_site.route("/og/zero-cost.png", raw=_image("PNG", color=(255, 0, 0)), content_type="image/png")
+    host.add_instance("Home", fake_karakeep.base_url)
+
+    out = host.fetch({"show_thumbnails": True})
+
+    r, g, b = _decode(out["items"][0]["thumbnail"]).convert("RGB").getpixel((10, 10))
+    assert r > 200 and b < 50
+    (req,) = remote_site.requests
+    assert req["path"] == "/og/zero-cost.png"
+    assert req["auth"] is None
+
+
+def test_bookmark_without_stored_banner_uses_the_remote_preview_image(host, fake_karakeep, remote_site):
+    _serve_link(fake_karakeep, remote_site, banner=False)
+    remote_site.route("/og/zero-cost.png", raw=_image("JPEG"), content_type="image/jpeg")
+    host.add_instance("Home", fake_karakeep.base_url)
+
+    out = host.fetch({"show_thumbnails": True})
+
+    assert out["items"][0]["thumbnail"].startswith("data:image/jpeg;base64,")
+    assert not any(p.startswith("/api/v1/assets/") for p in _paths(fake_karakeep))
+
+
+def test_thumbnail_omitted_when_neither_image_works(host, fake_karakeep, remote_site):
+    _serve_link(fake_karakeep, remote_site)
+    fake_karakeep.route(BANNER_PATH, status=404, text="Asset not found")
+    remote_site.route("/og/zero-cost.png", raw=b"<html>not an image</html>", content_type="text/html")
+    host.add_instance("Home", fake_karakeep.base_url)
+
+    out = host.fetch({"show_thumbnails": True})
+
+    assert "error" not in out
+    assert out["items"][0]["thumbnail"] == ""
+    assert out["items"][0]["title"] == "Zero-cost abstractions in practice"
+
+
+def test_oversized_images_are_not_inlined(host, fake_karakeep, remote_site):
+    _serve_link(fake_karakeep, remote_site, banner=False)
+    remote_site.route("/og/zero-cost.png", raw=b"\0" * (6 * 1024 * 1024), content_type="image/png")
+    host.add_instance("Home", fake_karakeep.base_url)
+
+    out = host.fetch({"show_thumbnails": True})
+
+    assert out["items"][0]["thumbnail"] == ""
+
+
+@pytest.mark.parametrize("size", ["xs", "sm"])
+def test_no_thumbnails_at_xs_or_sm_and_none_fetched(host, fake_karakeep, remote_site, size):
+    _serve_link(fake_karakeep, remote_site)
+    fake_karakeep.route(BANNER_PATH, raw=_image(), content_type="image/png")
+    host.add_instance("Home", fake_karakeep.base_url)
+
+    out = host.fetch({"show_thumbnails": True}, ctx=_size(size))
+
+    assert "thumbnail" not in out["items"][0]
+    assert _paths(fake_karakeep) == ["/api/v1/bookmarks"]
+    assert remote_site.requests == []
+
+
+def test_thumbnails_are_cached_between_renders(host, fake_karakeep, remote_site):
+    _serve_link(fake_karakeep, remote_site)
+    fake_karakeep.route(BANNER_PATH, raw=_image(), content_type="image/png")
+    host.add_instance("Home", fake_karakeep.base_url)
+
+    first = host.fetch({"show_thumbnails": True})
+    second = host.fetch({"show_thumbnails": True})
+
+    assert second["items"][0]["thumbnail"] == first["items"][0]["thumbnail"] != ""
+    assert _paths(fake_karakeep).count(BANNER_PATH) == 1
+
+
+def test_without_pillow_rendering_succeeds_with_no_thumbnails_or_favicons(
+        host, fake_karakeep, remote_site, monkeypatch):
+    _serve_link(fake_karakeep, remote_site)
+    fake_karakeep.route(BANNER_PATH, raw=_image(), content_type="image/png")
+    remote_site.route("/favicon.ico", raw=_image("ICO", (32, 32)), content_type="image/x-icon")
+    monkeypatch.setitem(sys.modules, "PIL", None)
+    monkeypatch.setitem(sys.modules, "PIL.Image", None)
+
+    host.add_instance("Home", fake_karakeep.base_url)
+    out = host.fetch({"show_thumbnails": True, "show_favicon": True, "show_tags": True})
+
+    assert "error" not in out
+    (item,) = out["items"]
+    assert item["thumbnail"] == "" and item["favicon"] == ""
+    assert item["tags"] == ["rust", "programming", "performance"]
+    assert _paths(fake_karakeep) == ["/api/v1/bookmarks"]  # nothing fetched that can't be used
+    assert remote_site.requests == []
+
+
+def test_a_slow_image_host_costs_at_most_one_request_timeout(host, fake_karakeep, remote_site):
+    _serve_link(fake_karakeep, remote_site, banner=False)
+    remote_site.route("/og/zero-cost.png", raw=_image(), content_type="image/png", delay=6.0)
+    host.add_instance("Home", fake_karakeep.base_url)
+
+    started = time.monotonic()
+    out = host.fetch({"show_thumbnails": True})
+
+    assert time.monotonic() - started < 5.0  # <= 4 s per request
+    assert "error" not in out
+    assert out["items"][0]["thumbnail"] == ""

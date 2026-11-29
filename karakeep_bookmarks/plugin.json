@@ -187,6 +187,64 @@
       "advanced": true,
       "placeholder": "Source name",
       "help": "Header text. Leave blank to use the Source's name."
+    },
+    {
+      "name": "show_tags",
+      "type": "boolean",
+      "label": "Show tags",
+      "default": false,
+      "advanced": true,
+      "help": "Each row lists the Bookmark's tags."
+    },
+    {
+      "name": "show_summary",
+      "type": "boolean",
+      "label": "Show summary",
+      "default": false,
+      "advanced": true,
+      "help": "Each row shows Karakeep's AI summary, when there is one."
+    },
+    {
+      "name": "show_favicon",
+      "type": "boolean",
+      "label": "Show favicon",
+      "default": false,
+      "advanced": true,
+      "help": "Each link shows its site icon."
+    },
+    {
+      "name": "show_thumbnails",
+      "type": "boolean",
+      "label": "Show thumbnails",
+      "default": false,
+      "advanced": true,
+      "help": "Medium and large cells show each link's preview image: the one Karakeep stored (needs the Attachments read scope), else the page's own. Not shown in small cells."
+    },
+    {
+      "name": "refresh",
+      "type": "select",
+      "label": "Refresh",
+      "default": "dashboard",
+      "advanced": true,
+      "choices": [
+        {
+          "value": "dashboard",
+          "label": "With dashboard"
+        },
+        {
+          "value": "5",
+          "label": "5 minutes"
+        },
+        {
+          "value": "15",
+          "label": "15 minutes"
+        },
+        {
+          "value": "60",
+          "label": "60 minutes"
+        }
+      ],
+      "help": "How often Karakeep is asked for new Bookmarks. With dashboard = on every refresh of the dashboard. The last good result is always kept and shown, marked stale, if Karakeep can't be reached."
     }
   ]
 }

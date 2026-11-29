@@ -32,6 +32,9 @@ widgets (``karakeep_feeds``, ``karakeep_stats``) reuse them:
   or without a trailing slash or ``/api/v1``. ``timeout`` is per request and capped
   at ``MAX_TIMEOUT`` (4 s) so a page of cells stays inside Tesserae's 12 s
   hydration budget. Environment proxies are ignored (no env reads).
+  ``.get_bytes(path, max_bytes)`` does the same GET for a binary resource (e.g.
+  ``/assets/{id}``, needs ``assets:read``) and returns the raw body; a body larger
+  than ``max_bytes`` raises ``KarakeepError("other", ...)``.
 - ``KarakeepError(kind, message, status=None)``: the only exception the client
   raises. ``kind`` is one of ``ERROR_KINDS``:
   ``unreachable`` (DNS, refused, TLS, timeout), ``unauthorized`` (401: key
@@ -222,27 +225,36 @@ class KarakeepClient:
         self._opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))
 
     def get_json(self, path: str, params: dict[str, Any] | None = None) -> Any:
-        url = f"{self.base_url}/api/v1/{path.lstrip('/')}"
-        if params:
-            url += "?" + urllib.parse.urlencode({k: v for k, v in params.items() if v is not None})
-        req = urllib.request.Request(url, headers={
-            "Authorization": f"Bearer {self.api_key}",
-            "Accept": "application/json",
-            "User-Agent": USER_AGENT,
-        })
-        try:
-            with self._opener.open(req, timeout=self.timeout) as resp:
-                raw = resp.read()
-        except urllib.error.HTTPError as err:
-            raise _classify_http_error(err) from None
-        except (urllib.error.URLError, TimeoutError, socket.timeout, OSError, ValueError) as err:
-            reason = getattr(err, "reason", err)
-            raise KarakeepError("unreachable", f"Can't reach Karakeep: {reason}") from None
+        raw = self._get(path, params, "application/json", None)
         try:
             return json.loads(raw.decode("utf-8"))
         except (UnicodeDecodeError, json.JSONDecodeError):
             raise KarakeepError("other", "Not a Karakeep API response (is the base URL right?)",
                                 status=200) from None
+
+    def get_bytes(self, path: str, max_bytes: int) -> bytes:
+        raw = self._get(path, None, "*/*", max_bytes)
+        if len(raw) > max_bytes:
+            raise KarakeepError("other", f"Response larger than {max_bytes} bytes", status=200)
+        return raw
+
+    def _get(self, path: str, params: dict[str, Any] | None, accept: str, max_bytes: int | None) -> bytes:
+        url = f"{self.base_url}/api/v1/{path.lstrip('/')}"
+        if params:
+            url += "?" + urllib.parse.urlencode({k: v for k, v in params.items() if v is not None})
+        req = urllib.request.Request(url, headers={
+            "Authorization": f"Bearer {self.api_key}",
+            "Accept": accept,
+            "User-Agent": USER_AGENT,
+        })
+        try:
+            with self._opener.open(req, timeout=self.timeout) as resp:
+                return resp.read() if max_bytes is None else resp.read(max_bytes + 1)
+        except urllib.error.HTTPError as err:
+            raise _classify_http_error(err) from None
+        except (urllib.error.URLError, TimeoutError, socket.timeout, OSError, ValueError) as err:
+            reason = getattr(err, "reason", err)
+            raise KarakeepError("unreachable", f"Can't reach Karakeep: {reason}") from None
 
 
 def _classify_http_error(err: urllib.error.HTTPError) -> KarakeepError:
