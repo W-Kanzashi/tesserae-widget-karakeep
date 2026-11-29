@@ -14,5 +14,5 @@
   "err_not_found": "Not found on Karakeep",
   "err_other": "Karakeep returned an error",
   "cell_options.instance.label": "Instance",
-  "cell_options.instance.help": "Which Karakeep Instance this cell shows. Add Instances under Plugins → Karakeep Core."
+  "cell_options.instance.help": "Which Karakeep Instance this cell shows; empty means the first Instance. Add, rename or test Instances under Plugins → Karakeep Core."
 }

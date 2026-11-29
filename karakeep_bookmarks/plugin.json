@@ -12,6 +12,6 @@
   "render": { "needs_network": true },
   "cell_options": [
     { "name": "instance", "type": "select", "label": "Instance", "choices_from": "instances", "default": "",
-      "help": "Which Karakeep Instance this cell shows. Add Instances under Plugins → Karakeep Core." }
+      "help": "Which Karakeep Instance this cell shows; empty means the first Instance. Add, rename or test Instances under Plugins → Karakeep Core." }
   ]
 }

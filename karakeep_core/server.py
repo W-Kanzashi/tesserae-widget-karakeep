@@ -2,7 +2,8 @@
 
 A Tesserae ``data`` plugin (no widget). It owns the list of Karakeep Instances
 (ADR 0001), persisted as ``instances.json`` in this plugin's data dir, and an
-admin page at ``/plugins/karakeep_core/`` to add and list them.
+admin page at ``/plugins/karakeep_core/`` to add, edit, rename, remove and test them
+(base URLs are normalised on save; API Keys are write-only).
 
 Public interface (widgets reach it per call through the live plugin registry,
 ``current_app.config["PLUGIN_REGISTRY"].get("karakeep_core").server_module``;
@@ -49,7 +50,7 @@ import urllib.request
 from pathlib import Path
 from typing import Any
 
-from flask import Blueprint, current_app, flash, redirect, render_template, request, url_for
+from flask import Blueprint, abort, current_app, flash, redirect, render_template, request, url_for
 from werkzeug.wrappers import Response
 
 PLUGIN_ID = "karakeep_core"
@@ -204,16 +205,87 @@ def blueprint() -> Blueprint:
 
     @bp.post("/instances")
     def create() -> Response:
-        name = (request.form.get("name") or "").strip()
-        base_url = (request.form.get("base_url") or "").strip()
-        api_key = (request.form.get("api_key") or "").strip()
-        if not (name and base_url and api_key):
-            flash("Name, base URL and API Key are all required.", "warn")
+        form = _instance_form(key_required=True)
+        if form is None:
             return redirect(url_for("karakeep_core_admin.index"))
         items = _load()
-        items.append({"id": secrets.token_hex(6), "name": name, "base_url": base_url, "api_key": api_key})
+        items.append({"id": secrets.token_hex(6), **form})
         _save(items)
-        flash(f"Added Instance '{name}'.", "ok")
+        flash(f"Added Instance '{form['name']}'.", "ok")
+        return redirect(url_for("karakeep_core_admin.index"))
+
+    @bp.post("/instances/<instance_id>")
+    def update(instance_id: str) -> Response:
+        items = _load()
+        item = _find(items, instance_id)
+        form = _instance_form(key_required=False)
+        if form is None:
+            return redirect(url_for("karakeep_core_admin.index"))
+        if not form["api_key"]:  # blank keeps the stored key, so the form never echoes it
+            del form["api_key"]
+        item.update(form)
+        _save(items)
+        flash(f"Saved Instance '{form['name']}'.", "ok")
+        return redirect(url_for("karakeep_core_admin.index"))
+
+    @bp.post("/instances/<instance_id>/delete")
+    def delete(instance_id: str) -> Response:
+        items = _load()
+        item = _find(items, instance_id)
+        _save([i for i in items if i is not item])
+        flash(f"Removed Instance '{item.get('name') or instance_id}'.", "ok")
+        return redirect(url_for("karakeep_core_admin.index"))
+
+    @bp.post("/instances/<instance_id>/test")
+    def test(instance_id: str) -> Response:
+        instance = get_instance(instance_id)
+        if instance is None:
+            abort(404)
+        name = instance["name"]
+        try:  # not /users/me: it needs users:read, which a minimal read-only key lacks
+            client_for(instance).get_json("/bookmarks", {"limit": 1, "includeContent": "false"})
+        except KarakeepError as err:
+            flash(*_connection_problem(name, err))
+        else:
+            flash(f"Connected to {name}: the URL and API Key work.", "ok")
         return redirect(url_for("karakeep_core_admin.index"))
 
     return bp
+
+
+def _instance_form(key_required: bool) -> dict[str, str] | None:
+    """The posted Instance fields, base URL normalised; flashes and returns ``None`` if invalid."""
+    name = (request.form.get("name") or "").strip()
+    base_url = normalise_base_url(request.form.get("base_url") or "")
+    api_key = (request.form.get("api_key") or "").strip()
+    if not name or not base_url or (key_required and not api_key):
+        flash("Name, base URL and API Key are all required." if key_required
+              else "Name and base URL are required.", "warn")
+        return None
+    parts = urllib.parse.urlsplit(base_url)
+    if parts.scheme.lower() not in ("http", "https") or not parts.hostname:
+        flash("The base URL must start with http:// or https://, "
+              "e.g. http://192.168.1.20:3000 or https://cloud.karakeep.com.", "warn")
+        return None
+    return {"name": name, "base_url": base_url, "api_key": api_key}
+
+
+def _connection_problem(name: str, err: KarakeepError) -> tuple[str, str]:
+    """(flash message, category) for a failed Test connection; never mentions the key itself."""
+    if err.kind == "unreachable":
+        return (f"Can't reach {name}: check the base URL and that the server is up "
+                f"and reachable from Tesserae. ({err.message})", "error")
+    if err.kind == "unauthorized":
+        return (f"{name} answered, but the API Key was rejected: paste a valid key.", "error")
+    if err.kind == "forbidden":
+        return (f"{name} accepted the API Key, but the key is missing a scope: {err.message}", "warn")
+    if err.kind == "not_found":
+        return (f"{name} answered, but not like Karakeep's API: check the base URL.", "error")
+    return f"{name} answered with an unexpected error: {err.message}", "error"
+
+
+def _find(items: list[dict[str, Any]], instance_id: str) -> dict[str, Any]:
+    for item in items:
+        if item["id"] == instance_id:
+            return item
+    abort(404)
