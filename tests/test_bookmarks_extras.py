@@ -197,7 +197,7 @@ def test_no_thumbnails_at_xs_or_sm_and_none_fetched(host, fake_karakeep, remote_
 
     out = host.fetch({"show_thumbnails": True}, ctx=_size(size))
 
-    assert "thumbnail" not in out["items"][0]
+    assert all("thumbnail" not in i for i in out.get("items", []))  # xs shows Count: no rows at all
     assert _paths(fake_karakeep) == ["/api/v1/bookmarks"]
     assert remote_site.requests == []
 

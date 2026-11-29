@@ -74,6 +74,14 @@ const SOURCE_ICONS = { favourites: "star", list: "list-bullets", tag: "tag", fee
 // Only inline images made by server.py are ever used as <img src> (never a remote URL).
 const inlineImage = (uri) => (typeof uri === "string" && uri.startsWith("data:image/") ? uri : "");
 
+// "12" / "1,234" / "500+": the Count in the panel's locale (Intl). ``capped`` = paging stopped
+// early (500 cap or the fetch budget), so the number is a lower bound.
+function countText(data, t, locale) {
+  const n = Math.max(0, Math.floor(Number(data.count) || 0));
+  const num = new Intl.NumberFormat(locale).format(n);
+  return data.capped ? t("count_capped", "{n}+").replace("{n}", () => num) : num;
+}
+
 // Drop trailing rows until the list fits the cell (the shell clips but never trims).
 function fitRows(shadow) {
   const body = shadow.querySelector(".list-body");
@@ -101,6 +109,7 @@ export default function render(shadow, ctx) {
       .kk-favicon { width: 1em; height: 1em; flex: none; object-fit: contain; }
       .kk-summary { margin: 0.15em 0 0; font-size: 0.85em; line-height: 1.25;
         display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+      .kk-caption { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
       .kk-tags { font-size: 0.8em; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
     </style>`;
   const shell = (icon, title, body, meta = "") => `${css}
@@ -113,6 +122,26 @@ export default function render(shadow, ctx) {
   if (data.error) {
     shadow.innerHTML = shell("warning-circle", t("title", "Karakeep"),
       `<div class="w-body"><p class="u-muted">${esc(errorMessage(data, t))}</p></div>`);
+    return;
+  }
+
+  // Stale (Karakeep failed, last good data shown): "stale · 2h", the reason as a tooltip.
+  // Demo (no Instance yet): a small hint saying what to do next.
+  const meta = data.demo
+    ? `<span class="w-title-meta" title="${esc(t("not_configured_help", "Add a Karakeep Instance under Plugins → Karakeep Core"))}">${esc(t("not_configured", "not configured"))}</span>`
+    : data.stale
+      ? `<span class="w-title-meta" title="${esc(errorMessage({ error_code: data.stale.error_code, error: "" }, t))}">${esc(t("stale", "stale"))} · ${esc(staleAge(data.stale.age_s, locale))}</span>`
+      : "";
+  const icon = SOURCE_ICONS[data.source] || "bookmarks-simple";
+
+  // Count (and always at xs, even if a List payload arrives): big number + the Source's name.
+  if (data.display === "count" || size === "xs") {
+    const counted = Number.isFinite(Number(data.count)) ? data : { count: Array.isArray(data.items) ? data.items.length : 0 };
+    shadow.innerHTML = shell(icon, t("title", "Karakeep"), `
+      <div class="w-body stat-body">
+        <div class="stat-value">${esc(countText(counted, t, locale))}</div>
+        <div class="stat-caption kk-caption">${esc(header(data, t))}</div>
+      </div>`, meta);
     return;
   }
 
@@ -152,15 +181,7 @@ export default function render(shadow, ctx) {
       </div>`;
   }).join("");
 
-  // Demo Bookmarks (no Instance yet): a small hint saying what to do next.
-  // Stale (Karakeep failed, last good data shown): "stale · 2h", the reason as a tooltip.
-  const meta = data.demo
-    ? `<span class="w-title-meta" title="${esc(t("not_configured_help", "Add a Karakeep Instance under Plugins → Karakeep Core"))}">${esc(t("not_configured", "not configured"))}</span>`
-    : data.stale
-      ? `<span class="w-title-meta" title="${esc(errorMessage({ error_code: data.stale.error_code, error: "" }, t))}">${esc(t("stale", "stale"))} · ${esc(staleAge(data.stale.age_s, locale))}</span>`
-      : "";
-
-  shadow.innerHTML = shell(SOURCE_ICONS[data.source] || "bookmarks-simple", header(data, t),
+  shadow.innerHTML = shell(icon, header(data, t),
     rows
       ? `<div class="w-body list-body">${rows}</div>`
       : `<div class="w-body"><p class="u-muted">${esc(t("empty", "Nothing here yet."))}</p></div>`,

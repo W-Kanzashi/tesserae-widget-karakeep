@@ -82,7 +82,8 @@ def test_dev_preview_prints_the_payload_of_every_size_from_the_instance(fake_kar
     assert r.returncode == 0, r.stderr
     out = json.loads(r.stdout)
     assert list(out) == SIZES
-    for size in SIZES:
+    assert out["xs"]["display"] == "count"  # xs cells always show Count
+    for size in SIZES[1:]:
         assert [i["title"] for i in out[size]["items"]] == PAGE1_TITLES
     assert {req["auth"] for req in fake_karakeep.requests} == {f"Bearer {GOOD_KEY}"}
 
