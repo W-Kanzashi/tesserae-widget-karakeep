@@ -9,7 +9,8 @@ and returns a render payload for ``client.js``. It never raises. The payload car
 locale); ``client.js`` translates and formats them.
 
 Payload (list):
-    {"source": "all" | "favourites" | "list" | "tag" | "feed" | "search",
+    {"display": "list",
+     "source": "all" | "favourites" | "list" | "tag" | "feed" | "search",
      "source_name": "<List/tag/Feed name, the Search Query; empty for All,
                      Favourites and All feeds>",
      "title": "<Title option, stripped; empty = header from the Source>",
@@ -22,6 +23,13 @@ Payload (list):
     ``tags`` (names, human first), ``summary`` (AI summary, "" if none),
     ``favicon`` / ``thumbnail`` (``data:`` URI, "" if unavailable); ``thumbnail``
     only for md/lg cells.
+Payload (count; Display "count", and always in xs cells, see ``_display``):
+    the list payload's header keys with ``"display": "count"`` and, instead of
+    ``items``, ``"count": <matches found>, "capped": <bool>``. Karakeep has no
+    per-Source totals, so Count pages through the Source with the same filters
+    (``fetch_filtered``, 100 per page) up to ``COUNT_CAP``; ``capped`` means paging
+    stopped early (the cap, 500 Bookmarks scanned, or the fetch budget), so the
+    count is a lower bound ("500+", "230+").
 Payload (stale; a Karakeep error after an earlier success, see ``_cached``):
     the last good list payload plus
     ``"stale": {"age_s": <seconds since that fetch>, "error_code": "<why>"}``.
@@ -58,6 +66,7 @@ from flask import current_app
 CORE_ID = "karakeep_core"
 DEFAULT_MAX_ITEMS = 20
 MAX_ITEMS_CAP = 100
+COUNT_CAP = 500  # Count pages through at most this many matches, then shows "500+"
 PAGE_SIZE = 100  # Karakeep's largest page
 BASE_PARAMS = {"sortOrder": "desc", "includeContent": "false"}
 
@@ -88,7 +97,7 @@ def fetch(options: dict, settings: dict, *, ctx: dict) -> dict:
         return _error("core_missing", "Karakeep Core is not installed or is disabled.")
     instances = core.list_instances()
     if not instances:
-        return _demo_payload()
+        return _demo_payload(_display(options, ctx))
     wanted = str(options.get("instance") or "")
     # Empty/missing id = first Instance; an unknown id is an error, never a fallback.
     instance = core.get_instance(wanted or instances[0]["id"])
@@ -103,7 +112,8 @@ def _fetch_bookmarks(core, instance: dict, options: dict, ctx: dict, started: fl
     if source not in _SOURCE_REQUESTS:
         source = "all"
     filters = Filters.from_options(options)
-    max_items = _max_items(options.get("max_items"))
+    display = _display(options, ctx)
+    limit = COUNT_CAP if display == "count" else _max_items(options.get("max_items"))
     deadline = started + FETCH_BUDGET_S
     client = core.client_for(instance, timeout=REQUEST_TIMEOUT_S)
     try:
@@ -111,8 +121,8 @@ def _fetch_bookmarks(core, instance: dict, options: dict, ctx: dict, started: fl
         if "error_code" in plan:
             return plan
         try:
-            bookmarks, _more = fetch_filtered(client, filters.push_into(plan), filters, max_items,
-                                              deadline=deadline)
+            bookmarks, more = fetch_filtered(client, filters.push_into(plan), filters, limit,
+                                             deadline=deadline)
         except core.KarakeepError as err:
             # Karakeep without Meilisearch fails every search with a (masked) 500.
             if plan.get("paged") and err.status == 500:
@@ -122,13 +132,25 @@ def _fetch_bookmarks(core, instance: dict, options: dict, ctx: dict, started: fl
     except core.KarakeepError as err:
         return _error(err.kind, err.message)
 
-    return {
+    payload = {
+        "display": display,
         "source": source,
         "source_name": plan.get("name", ""),
         "title": str(options.get("title") or "").strip(),
         "instance": instance["name"],
-        "items": _with_extras([_row(b) for b in bookmarks], bookmarks, options, ctx, core, instance, started),
     }
+    if display == "count":
+        # ``more``: the cap or the fetch budget stopped paging, so this is a lower bound.
+        return {**payload, "count": len(bookmarks), "capped": more}
+    return {**payload,
+            "items": _with_extras([_row(b) for b in bookmarks], bookmarks, options, ctx, core, instance, started)}
+
+
+def _display(options: dict, ctx: dict) -> str:
+    """The Display option ("list" | "count"); extra-small cells always count."""
+    if _size_name(ctx) == "xs":
+        return "count"
+    return "count" if str(options.get("display") or "").strip().lower() == "count" else "list"
 
 
 def _max_items(value: Any) -> int:
@@ -714,9 +736,13 @@ _DEMO_BOOKMARKS = (
 )
 
 
-def _demo_payload() -> dict[str, Any]:
+def _demo_payload(display: str = "list") -> dict[str, Any]:
+    if display == "count":
+        return {"display": "count", "source": "all", "instance": "", "demo": True,
+                "count": len(_DEMO_BOOKMARKS), "capped": False}
     now = datetime.now(timezone.utc).replace(microsecond=0)
     return {
+        "display": "list",
         "source": "all",
         "instance": "",
         "demo": True,

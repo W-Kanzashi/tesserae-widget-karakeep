@@ -111,6 +111,23 @@
       "help": "Anything in Karakeep's search query language, sent as typed. Feed and Search Query Sources need search (Meilisearch) on the Karakeep server."
     },
     {
+      "name": "display",
+      "type": "select",
+      "label": "Display",
+      "default": "list",
+      "choices": [
+        {
+          "value": "list",
+          "label": "List"
+        },
+        {
+          "value": "count",
+          "label": "Count"
+        }
+      ],
+      "help": "List shows the newest Bookmarks; Count shows how many there are (up to 500+). Extra-small cells always show Count."
+    },
+    {
       "name": "types",
       "type": "multiselect",
       "label": "Types",
