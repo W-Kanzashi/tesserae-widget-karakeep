@@ -96,8 +96,14 @@ def _save(items: list[dict[str, Any]], data_dir: str | Path | None = None) -> No
     path = _data_dir(data_dir) / _INSTANCES_FILE
     path.parent.mkdir(parents=True, exist_ok=True)
     tmp = path.with_name(f".{path.name}.{secrets.token_hex(4)}.tmp")
-    tmp.write_text(json.dumps({"instances": items}, indent=2), encoding="utf-8")
-    os.chmod(tmp, 0o600)  # holds API Keys in plain text (ADR 0001)
+    # Holds API Keys in plain text (ADR 0001): created 0600, never readable by others.
+    fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+    try:
+        with os.fdopen(fd, "w", encoding="utf-8") as fh:
+            fh.write(json.dumps({"instances": items}, indent=2))
+    except BaseException:
+        tmp.unlink(missing_ok=True)
+        raise
     os.replace(tmp, path)  # atomic
 
 
