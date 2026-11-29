@@ -87,12 +87,15 @@ export default function render(shadow, ctx) {
   const locale = ctx?.locale || "en";
   const size = ["xs", "sm", "md", "lg"].includes(ctx?.cell?.size) ? ctx.cell.size : "md";
   const data = ctx?.data ?? {};
-  // Layout-only tweaks (no colours): long titles never push the meta out; at xs keep only the age.
+  // Layout-only tweaks (no colours): long titles never push the meta out, a long domain never
+  // takes more than ~half the row; at xs keep only the age. fitRows() trims rows that don't fit.
   const css = `<link rel="stylesheet" href="/static/style/spectra-widgets.css">
     <style>
-      .list-row { grid-template-columns: minmax(0, 1fr) auto; }
+      .list-row { grid-template-columns: minmax(0, 1fr) fit-content(45%); }
+      .list-lead .ph-bold { flex: none; }
+      .list-meta { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
       .size-xs .kk-where { display: none; }
-      .list-row.has-thumb { grid-template-columns: auto minmax(0, 1fr) auto; }
+      .list-row.has-thumb { grid-template-columns: auto minmax(0, 1fr) fit-content(40%); }
       .kk-main { min-width: 0; }
       .kk-thumb { width: 4.5em; height: 3em; object-fit: cover; border-radius: 0.25em; }
       .kk-favicon { width: 1em; height: 1em; flex: none; object-fit: contain; }

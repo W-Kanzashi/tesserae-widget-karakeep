@@ -124,7 +124,7 @@ def test_feed_shows_that_feed_bookmarks_under_feed_name(host, fake_karakeep):
     assert len(out["items"]) == len(fixture("GET_bookmarks_search_last")["bookmarks"])
     searches = [r for r in fake_karakeep.requests if r["path"] == "/api/v1/bookmarks/search"]
     (req,) = searches
-    assert req["query"]["q"] == 'feed:"Hacker News"'
+    assert req["query"]["q"] == '-is:archived feed:"Hacker News"'
     assert req["query"]["sortOrder"] == "desc"
 
 
@@ -138,7 +138,7 @@ def test_all_feeds_shows_every_feed_bookmark(host, fake_karakeep):
     assert (out["source"], out["source_name"]) == ("feed", "")
     (req,) = fake_karakeep.requests
     assert req["path"] == "/api/v1/bookmarks/search"
-    assert req["query"]["q"] == "source:rss"
+    assert req["query"]["q"] == "-is:archived source:rss"
     assert req["query"]["sortOrder"] == "desc"
 
 
@@ -180,7 +180,7 @@ def test_search_query_is_sent_to_karakeep_unchanged(host, fake_karakeep):
     host.add_instance("Home", fake_karakeep.base_url)
     query = '  #rust -is:archived (list:"to review" or is:fav) "zero cost"  '
 
-    out = host.fetch({"source": "search", "query": query})
+    out = host.fetch({"source": "search", "query": query, "include_archived": True})  # no filters to push
 
     assert "error" not in out
     assert (out["source"], out["source_name"]) == ("search", query.strip())
@@ -206,7 +206,7 @@ def test_search_query_follows_the_search_offset_cursor(host, fake_karakeep):
                         query={"cursor": "2"})
     host.add_instance("Home", fake_karakeep.base_url)
 
-    out = host.fetch({"source": "search", "query": "is:link"})
+    out = host.fetch({"source": "search", "query": "is:link", "include_archived": True})
 
     assert [i["id"] for i in out["items"]] == [
         "f7q1w4e8r2t6y0u3i5o9p2as", "k8r2v5n1x7c3m9q4w6t0b2da", "n5b2v8c4x1z7l3k9j6h0g4fd"]
