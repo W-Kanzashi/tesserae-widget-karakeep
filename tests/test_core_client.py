@@ -80,3 +80,38 @@ def test_slow_server_is_unreachable_within_the_timeout(core, fake_karakeep):
 def test_timeout_is_capped_at_four_seconds(core):
     assert core.KarakeepClient("http://x", "k", timeout=30).timeout == 4.0
     assert core.KarakeepClient("http://x", "k").timeout <= 4.0
+
+
+# Redirects: Karakeep (or its reverse proxy) may redirect, e.g. /assets/{id} to
+# S3/R2 or http -> https. The API Key must only ever reach the Instance's own origin.
+
+def test_a_redirect_to_another_host_never_carries_the_api_key(core, fake_karakeep, remote_site):
+    remote_site.route("/bucket/asset-1", raw=b"IMG", content_type="image/png")
+    fake_karakeep.route("/api/v1/assets/asset-1", status=302, text="",
+                        headers={"Location": f"{remote_site.base_url}/bucket/asset-1"})
+
+    body = core.KarakeepClient(fake_karakeep.base_url, "good-key").get_bytes("/assets/asset-1", 1000)
+
+    assert body == b"IMG"
+    (req,) = remote_site.requests
+    assert req["path"] == "/bucket/asset-1"
+    assert req["auth"] is None
+
+
+def test_a_redirect_within_the_instance_keeps_the_api_key(core, fake_karakeep):
+    fake_karakeep.route("/api/v1/old", status=301, text="",
+                        headers={"Location": f"{fake_karakeep.base_url}/api/v1/bookmarks"})
+
+    body = core.KarakeepClient(fake_karakeep.base_url, "good-key").get_json("/old")
+
+    assert body == fixture("GET_bookmarks_page1")
+    assert [r["auth"] for r in fake_karakeep.requests] == ["Bearer good-key", "Bearer good-key"]
+
+
+def test_a_redirect_to_a_non_http_scheme_is_refused(core, fake_karakeep):
+    fake_karakeep.route("/api/v1/bookmarks", status=302, text="",
+                        headers={"Location": "file:///etc/passwd"})
+
+    err = _error(core, fake_karakeep.base_url)
+
+    assert err.kind in ("other", "unreachable")

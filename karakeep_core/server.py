@@ -31,7 +31,10 @@ widgets (``karakeep_feeds``, ``karakeep_stats``) reuse them:
   Tesserae User-Agent and returns the parsed JSON. The base URL may be given with
   or without a trailing slash or ``/api/v1``. ``timeout`` is per request and capped
   at ``MAX_TIMEOUT`` (4 s) so a page of cells stays inside Tesserae's 12 s
-  hydration budget. Environment proxies are ignored (no env reads).
+  hydration budget. Environment proxies are ignored (no env reads). Redirects
+  are followed to http(s) only, and the API Key is dropped as soon as one leaves
+  the Instance's origin (scheme, host, port; http:80 -> https:443 on the same
+  host keeps it).
   ``.get_bytes(path, max_bytes)`` does the same GET for a binary resource (e.g.
   ``/assets/{id}``, needs ``assets:read``) and returns the raw body; a body larger
   than ``max_bytes`` raises ``KarakeepError("other", ...)``.
@@ -222,7 +225,7 @@ class KarakeepClient:
         self.base_url = normalise_base_url(base_url)
         self.api_key = api_key
         self.timeout = max(0.1, min(float(timeout), MAX_TIMEOUT))
-        self._opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))
+        self._opener = urllib.request.build_opener(urllib.request.ProxyHandler({}), _SameOriginAuthRedirects())
 
     def get_json(self, path: str, params: dict[str, Any] | None = None) -> Any:
         raw = self._get(path, params, "application/json", None)
@@ -255,6 +258,38 @@ class KarakeepClient:
         except (urllib.error.URLError, TimeoutError, socket.timeout, OSError, ValueError) as err:
             reason = getattr(err, "reason", err)
             raise KarakeepError("unreachable", f"Can't reach Karakeep: {reason}") from None
+
+
+_DEFAULT_PORTS = {"http": 80, "https": 443}
+
+
+def _origin(url: str) -> tuple[str, str, int | None]:
+    parts = urllib.parse.urlsplit(url)
+    scheme = parts.scheme.lower()
+    try:
+        port = parts.port or _DEFAULT_PORTS.get(scheme)
+    except ValueError:
+        port = None
+    return scheme, (parts.hostname or "").lower(), port
+
+
+def _keeps_credentials(old_url: str, new_url: str) -> bool:
+    """Same origin, or the same host upgraded from http:80 to https:443."""
+    old, new = _origin(old_url), _origin(new_url)
+    return old == new or (old[1] == new[1] and old[0::2] == ("http", 80) and new[0::2] == ("https", 443))
+
+
+class _SameOriginAuthRedirects(urllib.request.HTTPRedirectHandler):
+    """Follows http(s) redirects only, and drops the API Key whenever one leaves the
+    Instance's origin (e.g. ``/assets/{id}`` -> S3/R2): never send it to another host."""
+
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        if urllib.parse.urlsplit(newurl).scheme.lower() not in _DEFAULT_PORTS:
+            return None  # urllib then raises the 3xx as an HTTPError
+        new = super().redirect_request(req, fp, code, msg, headers, newurl)
+        if new is not None and not _keeps_credentials(req.full_url, new.full_url):
+            new.remove_header("Authorization")
+        return new
 
 
 def _classify_http_error(err: urllib.error.HTTPError) -> KarakeepError:
