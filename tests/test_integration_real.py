@@ -59,3 +59,61 @@ def test_the_instance_dropdown_lists_the_real_instance(host, real_karakeep):
         rows = host.registry.get("karakeep_bookmarks").server_module.choices("instances", {})
 
     assert [r["label"] for r in rows] == ["Real"]
+
+
+def test_favourites_source_returns_only_valid_rows(host, real_karakeep):
+    host.add_instance("Real", real_karakeep.base_url, api_key=real_karakeep.api_key)
+
+    out = host.fetch({"source": "favourites"})
+
+    assert "error" not in out, out
+    assert out["source"] == "favourites"
+    for item in out["items"]:
+        assert ITEM_KEYS <= set(item), item
+        assert item["type"] in BOOKMARK_TYPES, item
+
+
+def test_count_display_returns_a_count(host, real_karakeep):
+    host.add_instance("Real", real_karakeep.base_url, api_key=real_karakeep.api_key)
+
+    out = host.fetch({"display": "count"})
+
+    assert "error" not in out, out
+    assert out["display"] == "count"
+    assert isinstance(out["count"], int) and 0 <= out["count"] <= 500
+    assert isinstance(out["capped"], bool)
+    assert "items" not in out
+
+
+def test_filters_keep_only_recent_links(host, real_karakeep):
+    from datetime import datetime, timedelta, timezone
+
+    host.add_instance("Real", real_karakeep.base_url, api_key=real_karakeep.api_key)
+
+    out = host.fetch({"since": "30d", "types": ["link"]})
+
+    assert "error" not in out, out
+    cutoff = datetime.now(timezone.utc) - timedelta(days=30, minutes=5)
+    for item in out["items"]:
+        assert item["type"] == "link", item
+        created = datetime.fromisoformat(item["created_at"].replace("Z", "+00:00"))
+        assert created >= cutoff, item
+
+
+@pytest.mark.parametrize("name", ["lists", "tags", "feeds"])
+def test_lists_tags_and_feeds_dropdowns_load_from_the_real_instance(host, real_karakeep, name):
+    iid = host.add_instance("Real", real_karakeep.base_url, api_key=real_karakeep.api_key)
+
+    with host.app.app_context():
+        rows = host.registry.get("karakeep_bookmarks").server_module.choices(name, {"instance": iid})
+
+    assert rows, rows
+    for row in rows:
+        assert set(row) <= {"value", "label", "note"}, row
+        assert isinstance(row["label"], str) and row["label"], row
+    if any(r.get("note") for r in rows):  # an empty account or missing scope: one hint row
+        assert len(rows) == 1 and not rows[0]["label"].startswith("Couldn't load"), rows
+    else:
+        assert all(r["value"] for r in rows), rows
+    if name == "feeds":
+        assert rows[0]["label"] == "All feeds" or rows[0].get("note"), rows

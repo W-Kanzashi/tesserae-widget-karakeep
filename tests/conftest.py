@@ -121,6 +121,7 @@ class _Handler(BaseHTTPRequestHandler):
             status, body, ctype, delay = 404, "404 Not Found", "text/plain", 0.0
         else:
             status, body, ctype, delay = route
+        extra = self.server.headers_for.get(parsed.path, {}) if route is not None else {}
         if delay:
             time.sleep(delay)
         data = body if isinstance(body, bytes) else body.encode("utf-8")
@@ -128,6 +129,8 @@ class _Handler(BaseHTTPRequestHandler):
             self.send_response(status)
             self.send_header("Content-Type", ctype)
             self.send_header("Content-Length", str(len(data)))
+            for name, value in extra.items():
+                self.send_header(name, value)
             self.end_headers()
             self.wfile.write(data)
         except (BrokenPipeError, ConnectionResetError):  # client timed out
@@ -147,13 +150,15 @@ class FakeKarakeep(ThreadingHTTPServer):
         self.requests: list[dict[str, Any]] = []
         self.routes: dict[str, tuple[int, str | bytes, str, float]] = {}
         self.query_routes: dict[str, list[tuple[dict[str, str], tuple[int, str | bytes, str, float]]]] = {}
+        self.headers_for: dict[str, dict[str, str]] = {}
         self.api_key = GOOD_KEY
         self.base_url = f"http://127.0.0.1:{self.server_address[1]}"
 
     def route(self, path: str, body: Any = None, *, fixture_name: str | None = None,
               status: int = 200, text: str | None = None, delay: float = 0.0,
               query: dict[str, str] | None = None,
-              raw: bytes | None = None, content_type: str = "application/octet-stream") -> None:
+              raw: bytes | None = None, content_type: str = "application/octet-stream",
+              headers: dict[str, str] | None = None) -> None:
         """Serve ``path`` (no query string, e.g. ``/api/v1/bookmarks``).
 
         Give either a JSON-able ``body``, a ``fixture_name`` from tests/fixtures, a
@@ -161,8 +166,11 @@ class FakeKarakeep(ThreadingHTTPServer):
         ``raw`` bytes served as ``content_type`` (images, assets).
         With ``query``, serve this only to requests whose query string contains
         those parameters (e.g. ``{"cursor": "2"}`` for a later page); otherwise
-        the plain route for ``path`` answers.
+        the plain route for ``path`` answers. ``headers`` adds response headers
+        (e.g. ``{"Location": ...}`` with ``status=302`` for a redirect).
         """
+        if headers:
+            self.headers_for[path] = dict(headers)
         if raw is not None:
             response = (status, raw, content_type, delay)
         elif text is not None:

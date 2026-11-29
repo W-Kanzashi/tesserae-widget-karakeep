@@ -59,3 +59,9 @@ def test_feed_and_search_query_sources_are_offered_with_their_own_options():
     assert options["feed_id"]["show_if"] == {"source": "feed"}
     assert options["query"]["type"] == "string"
     assert options["query"]["show_if"] == {"source": "search"}
+
+
+def test_bookmarks_payload_is_per_placement():
+    # fetch() shapes its payload to the cell (xs Count, thumbnails md/lg only), so the
+    # composer must not share one fetch or last-good fallback between placements.
+    assert _manifest("karakeep_bookmarks")["render"]["per_placement"] is True

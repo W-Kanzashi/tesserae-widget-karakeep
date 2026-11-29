@@ -149,3 +149,11 @@ def test_client_js_formats_with_intl_in_ctx_locale_only():
     assert re.search(r"const locale = ctx\?\.locale\b", js)
     assert not re.search(r"\.toLocale(?:Date|Time)?String\(\s*\)", js)
     assert not re.search(r"\.toFixed\(|toUTCString|toDateString", js)
+
+
+def test_copy_says_karakeep_instance_not_server():
+    # GLOSSARY: a Karakeep Instance; "server" is on the avoid list.
+    manifest = json.loads((WIDGET / "plugin.json").read_text(encoding="utf-8"))
+    help_texts = [o.get("help", "") for o in manifest["cell_options"]]
+    for text in [*EN.values(), *help_texts]:
+        assert "Karakeep server" not in text, text

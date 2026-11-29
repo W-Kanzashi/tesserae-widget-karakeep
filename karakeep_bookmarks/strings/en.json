@@ -47,7 +47,7 @@
   "cell_options.feed_id.label": "Feed",
   "cell_options.feed_id.help": "A Feed, or All feeds. Choices come from the selected Instance. After changing the Instance, save and reopen this cell to refresh them.",
   "cell_options.query.label": "Search Query",
-  "cell_options.query.help": "Anything in Karakeep's search query language, sent as typed. Feed and Search Query Sources need search (Meilisearch) on the Karakeep server.",
+  "cell_options.query.help": "Anything in Karakeep's search query language, sent as typed. Feed and Search Query Sources need search (Meilisearch) on the Karakeep Instance.",
   "cell_options.query.placeholder": "#rust is:fav",
   "cell_options.display.label": "Display",
   "cell_options.display.help": "List shows the newest Bookmarks; Count shows how many there are (up to 500+). Extra-small cells always show Count.",

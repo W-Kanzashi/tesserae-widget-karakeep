@@ -170,6 +170,8 @@ def test_test_connection_reports_an_unreachable_server(host):
     assert 'class="flash flash--error"' in page
     assert "Can&#39;t reach Home" in page
     assert "rejected" not in page
+    assert "the Karakeep Instance is up" in page  # GLOSSARY: Instance, not "server"
+    assert "server is up" not in page
 
 
 def test_test_connection_reports_a_rejected_key(host, fake_karakeep):
@@ -255,3 +257,31 @@ def test_instance_cell_option_is_fed_by_the_core_and_defaults_to_the_first_insta
               if o["name"] == "instance"]
     assert (opt["type"], opt["choices_from"], opt["default"]) == ("select", "instances", "")
     assert "first Instance" in opt["help"]  # "" means "the first Instance" in fetch()
+
+
+def test_instances_file_holding_api_keys_is_never_readable_by_others(host, monkeypatch):
+    """0600 from the moment the file exists, not chmod-ed after a world-readable create."""
+    import os
+    import stat
+
+    seen: list[tuple[str, int]] = []
+    real_chmod, real_replace = os.chmod, os.replace
+
+    def spy(fn):
+        def wrapper(path, *args, **kwargs):
+            if os.path.exists(path):
+                seen.append((str(path), stat.S_IMODE(os.stat(path).st_mode)))
+            return fn(path, *args, **kwargs)
+        return wrapper
+
+    monkeypatch.setattr(os, "chmod", spy(real_chmod))
+    monkeypatch.setattr(os, "replace", spy(real_replace))
+    old_umask = os.umask(0)  # a permissive host umask must not matter
+    try:
+        host.add_instance("Home", "http://192.168.1.20:3000", "s3cret")
+    finally:
+        os.umask(old_umask)
+
+    path = _core(host).data_dir / "instances.json"
+    assert stat.S_IMODE(path.stat().st_mode) == 0o600
+    assert seen and all(mode == 0o600 for _, mode in seen), seen

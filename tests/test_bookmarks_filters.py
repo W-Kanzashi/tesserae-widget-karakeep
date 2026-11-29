@@ -171,6 +171,17 @@ def test_types_accept_a_comma_separated_string_from_hand_written_cells(host, fak
     assert ids(host.fetch({"types": "pdf, note"})) == ["note-old", "pdf-older"]
 
 
+@pytest.mark.parametrize("junk", [5, 3.5, True, None, {"pdf": 1}])
+def test_junk_types_in_a_hand_written_cell_never_break_the_render(host, fake_karakeep, junk):
+    fake_karakeep.route("/api/v1/bookmarks", MIXED)
+    host.add_instance("Home", fake_karakeep.base_url)
+
+    out = host.fetch({"types": junk})
+
+    assert "error" not in out, out
+    assert "items" in out
+
+
 def test_max_items_defaults_to_20(host, fake_karakeep):
     many = page(*(bm(f"b{n:02}", hours_ago=n + 1) for n in range(30)))
     fake_karakeep.route("/api/v1/bookmarks", many)
@@ -292,6 +303,19 @@ def test_a_query_with_unbalanced_parentheses_is_sent_verbatim_and_filtered_local
     assert ids(out) == ["note-old"]
     (req,) = fake_karakeep.requests
     assert req["query"]["q"] == query
+
+
+@pytest.mark.parametrize("opts", [{"since": "30d"}, {"types": ["link"]}, {}],
+                         ids=["since", "types", "archived-hidden"])
+def test_a_query_with_unbalanced_parentheses_over_fetches_full_pages(host, fake_karakeep, opts):
+    # Nothing can be pushed into such a query, so every filter (hiding archived
+    # included) drops rows locally: ask for Karakeep's largest page, not Max items.
+    _serve_search(fake_karakeep, MIXED)
+    host.add_instance("Home", fake_karakeep.base_url)
+
+    host.fetch({"source": "search", "query": "(#rust or #go", "max_items": 7, **opts})
+
+    assert fake_karakeep.requests[0]["query"]["limit"] == "100"
 
 
 def test_search_results_are_re_filtered_locally(host, fake_karakeep):
