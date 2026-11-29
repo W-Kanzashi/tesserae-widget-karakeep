@@ -28,5 +28,13 @@
   "cell_options.tag_id.help": "Choices come from the selected Instance. After changing the Instance, save and reopen this cell to refresh them.",
   "cell_options.title.label": "Title",
   "cell_options.title.help": "Header text. Leave blank to use the Source's name.",
-  "cell_options.title.placeholder": "Source name"
+  "cell_options.title.placeholder": "Source name",
+  "cell_options.show_tags.label": "Show tags",
+  "cell_options.show_tags.help": "Each row lists the Bookmark's tags.",
+  "cell_options.show_summary.label": "Show summary",
+  "cell_options.show_summary.help": "Each row shows Karakeep's AI summary, when there is one.",
+  "cell_options.show_favicon.label": "Show favicon",
+  "cell_options.show_favicon.help": "Each link shows its site icon.",
+  "cell_options.show_thumbnails.label": "Show thumbnails",
+  "cell_options.show_thumbnails.help": "Medium and large cells show each link's preview image: the one Karakeep stored (needs the Attachments read scope), else the page's own. Not shown in small cells."
 }
