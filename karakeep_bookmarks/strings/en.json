@@ -10,6 +10,7 @@
   "domain_pdf": "PDF",
   "not_configured": "not configured",
   "not_configured_help": "Add a Karakeep Instance under Plugins → Karakeep Core",
+  "stale": "stale",
   "err_core_missing": "Karakeep Core is not installed or is disabled",
   "err_instance_missing": "This Karakeep Instance no longer exists",
   "err_list_unset": "Choose a List in this cell's options",
@@ -49,5 +50,7 @@
   "cell_options.show_favicon.label": "Show favicon",
   "cell_options.show_favicon.help": "Each link shows its site icon.",
   "cell_options.show_thumbnails.label": "Show thumbnails",
-  "cell_options.show_thumbnails.help": "Medium and large cells show each link's preview image: the one Karakeep stored (needs the Attachments read scope), else the page's own. Not shown in small cells."
+  "cell_options.show_thumbnails.help": "Medium and large cells show each link's preview image: the one Karakeep stored (needs the Attachments read scope), else the page's own. Not shown in small cells.",
+  "cell_options.refresh.label": "Refresh",
+  "cell_options.refresh.help": "How often Karakeep is asked for new Bookmarks. With dashboard = on every refresh of the dashboard. The last good result is always kept and shown, marked stale, if Karakeep can't be reached."
 }
