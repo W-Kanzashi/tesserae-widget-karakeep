@@ -200,10 +200,7 @@ class Filters:
         elif not isinstance(raw, (list, tuple, set, frozenset)):
             raw = []  # junk (a number, true, an object): every Bookmark Type
         types = frozenset(str(t).strip().lower() for t in raw or [] if str(t).strip().lower() in BOOKMARK_TYPES)
-        archived = options.get("include_archived")
-        if isinstance(archived, str):
-            archived = archived.strip().lower() in ("1", "true", "yes", "on")
-        return cls(types or None, str(options.get("since") or "any"), bool(archived))
+        return cls(types or None, str(options.get("since") or "any"), _on(options.get("include_archived")))
 
     def keeps(self, bookmark: dict[str, Any], now: datetime) -> bool:
         if not self.include_archived and bookmark.get("archived") is True:
