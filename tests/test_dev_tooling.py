@@ -64,3 +64,78 @@ def test_integration_tests_fail_loudly_when_the_instance_rejects_the_key(fake_ka
 
     assert r.returncode == 1
     assert "unauthorized" in r.stdout
+
+
+# --------------------------------------------------------------------------- dev preview helper
+
+SIZES = ["xs", "sm", "md", "lg"]
+PAGE1_TITLES = ["Zero-cost abstractions in practice", "Pick up the parcels from the depot", "IMG_2041.jpg"]
+
+
+def _preview(*args: str, **extra: str) -> subprocess.CompletedProcess:
+    return _run(["tools/dev_preview.py", *args], **extra)
+
+
+def test_dev_preview_prints_the_payload_of_every_size_from_the_instance(fake_karakeep):
+    r = _preview(KARAKEEP_URL=fake_karakeep.base_url, KARAKEEP_API_KEY=GOOD_KEY)
+
+    assert r.returncode == 0, r.stderr
+    out = json.loads(r.stdout)
+    assert list(out) == SIZES
+    for size in SIZES:
+        assert [i["title"] for i in out[size]["items"]] == PAGE1_TITLES
+    assert {req["auth"] for req in fake_karakeep.requests} == {f"Bearer {GOOD_KEY}"}
+
+
+def test_dev_preview_renders_one_size_with_the_given_cell_options(fake_karakeep):
+    r = _preview("--size", "sm", "--opts", '{"instance": "no-such-id"}',
+                 KARAKEEP_URL=fake_karakeep.base_url, KARAKEEP_API_KEY=GOOD_KEY)
+
+    assert r.returncode == 0, r.stderr
+    assert json.loads(r.stdout) == {"sm": {"error": "This Karakeep Instance no longer exists.",
+                                           "error_code": "instance_missing"}}
+
+
+def test_dev_preview_explains_the_variables_when_they_are_unset():
+    r = _preview()
+
+    assert r.returncode == 2
+    assert "KARAKEEP_URL" in r.stderr and "KARAKEEP_API_KEY" in r.stderr
+    assert r.stdout == ""
+
+
+def _core_instances(data_root: Path) -> list[dict]:
+    from conftest import load_server
+
+    return load_server("karakeep_core").list_instances(data_dir=data_root / "plugins" / "karakeep_core")
+
+
+def _render_urls(stdout: str) -> list[str]:
+    return [line for line in stdout.splitlines() if "/_test/render?" in line]
+
+
+def test_dev_preview_adds_the_instance_to_a_tesserae_data_root_and_prints_render_urls(
+        fake_karakeep, tmp_path):
+    r = _preview("--tesserae-data-root", str(tmp_path),
+                 KARAKEEP_URL=fake_karakeep.base_url, KARAKEEP_API_KEY=GOOD_KEY)
+
+    assert r.returncode == 0, r.stderr
+    (inst,) = _core_instances(tmp_path)
+    assert inst["base_url"] == fake_karakeep.base_url
+    urls = _render_urls(r.stdout)
+    assert [u.split("&size=")[1].split("&")[0] for u in urls] == SIZES
+    for url in urls:
+        assert url.startswith("http://127.0.0.1:8765/_test/render?plugin=karakeep_bookmarks&size=")
+        assert f"%22instance%22%3A%20%22{inst['id']}%22" in url  # opts={"instance": id}
+
+
+def test_dev_preview_reuses_the_instance_it_already_added(fake_karakeep, tmp_path):
+    env = {"KARAKEEP_URL": fake_karakeep.base_url, "KARAKEEP_API_KEY": GOOD_KEY}
+    first = _preview("--tesserae-data-root", str(tmp_path), **env)
+    second = _preview("--tesserae-data-root", str(tmp_path), "--host", "http://pi.local:8765", **env)
+
+    assert second.returncode == 0, second.stderr
+    assert len(_core_instances(tmp_path)) == 1
+    assert [u.split("?", 1)[1] for u in _render_urls(first.stdout)] == \
+           [u.split("?", 1)[1] for u in _render_urls(second.stdout)]
+    assert all(u.startswith("http://pi.local:8765/_test/render?") for u in _render_urls(second.stdout))
