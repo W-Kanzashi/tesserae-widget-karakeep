@@ -77,9 +77,10 @@ def _host(data_root: Path) -> Flask:
 def _ensure_instance(app: Flask, real: RealInstance) -> str:
     """Id of the core Instance at ``real.base_url``; added via the admin route if missing."""
     core = app.config["PLUGIN_REGISTRY"].get(CORE).server_module
+    wanted = core.normalise_base_url(real.base_url)  # the core stores base URLs normalised
     with app.app_context():
         for inst in core.list_instances():
-            if inst["base_url"] == real.base_url:
+            if core.normalise_base_url(inst["base_url"]) == wanted:
                 return inst["id"]
         r = app.test_client().post(f"/plugins/{CORE}/instances", data={
             "name": INSTANCE_NAME, "base_url": real.base_url, "api_key": real.api_key})

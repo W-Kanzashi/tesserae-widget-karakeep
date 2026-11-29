@@ -139,3 +139,11 @@ def test_dev_preview_reuses_the_instance_it_already_added(fake_karakeep, tmp_pat
     assert [u.split("?", 1)[1] for u in _render_urls(first.stdout)] == \
            [u.split("?", 1)[1] for u in _render_urls(second.stdout)]
     assert all(u.startswith("http://pi.local:8765/_test/render?") for u in _render_urls(second.stdout))
+
+
+def test_dev_preview_reuses_the_instance_however_the_base_url_is_spelled(fake_karakeep, tmp_path):
+    for url in (fake_karakeep.base_url, fake_karakeep.base_url + "/api/v1/"):
+        r = _preview("--tesserae-data-root", str(tmp_path), KARAKEEP_URL=url, KARAKEEP_API_KEY=GOOD_KEY)
+        assert r.returncode == 0, r.stderr
+
+    assert len(_core_instances(tmp_path)) == 1
