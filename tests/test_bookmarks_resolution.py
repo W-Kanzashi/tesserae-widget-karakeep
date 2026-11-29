@@ -28,3 +28,16 @@ def test_no_instances_yet_shows_demo_bookmarks_of_every_type_without_network(hos
 def test_core_disabled_or_missing(host):
     host.registry.plugins.pop("karakeep_core")
     assert host.fetch({})["error_code"] == "core_missing"
+
+
+def test_cell_whose_instance_was_removed_shows_an_error_not_the_remaining_instance(host, fake_karakeep):
+    work = host.add_instance("Work", fake_karakeep.base_url)
+    host.add_instance("Home", fake_karakeep.base_url)
+    assert host.client.post(f"/plugins/karakeep_core/instances/{work}/delete").status_code in (302, 303)
+
+    out = host.fetch({"instance": work})
+
+    assert out["error_code"] == "instance_missing"
+    assert out["error"] == "This Karakeep Instance no longer exists."
+    assert "items" not in out
+    assert fake_karakeep.requests == []
