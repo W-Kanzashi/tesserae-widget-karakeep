@@ -182,6 +182,20 @@ def fake_karakeep():
     srv.server_close()
 
 
+@pytest.fixture
+def real_karakeep():
+    """The real Instance named by KARAKEEP_URL / KARAKEEP_API_KEY; skips the test when unset.
+
+    Opt-in only (CI never sets them). See tools/devenv.py and tests/README.md.
+    """
+    from devenv import HOW_TO, real_instance  # tools/ is on pytest's pythonpath
+
+    instance = real_instance()
+    if instance is None:
+        pytest.skip(f"real-Karakeep integration test: {HOW_TO}")
+    return instance
+
+
 @pytest.fixture(autouse=True)
 def _no_proxy(monkeypatch):
     """urllib honours *_proxy env vars; keep test traffic on loopback."""
