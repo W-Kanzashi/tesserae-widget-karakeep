@@ -25,7 +25,6 @@ function ago(iso, locale) {
 function errorMessage(data, t) {
   const known = {
     core_missing: t("err_core_missing", "Karakeep Core is not installed or is disabled"),
-    not_configured: t("err_not_configured", "Add a Karakeep Instance under Plugins → Karakeep Core"),
     instance_missing: t("err_instance_missing", "This Karakeep Instance no longer exists"),
     list_unset: t("err_list_unset", "Choose a List in this cell's options"),
     list_missing: t("err_list_missing", "This List no longer exists. Pick another one in this cell's options"),
@@ -72,9 +71,9 @@ export default function render(shadow, ctx) {
       .list-row { grid-template-columns: minmax(0, 1fr) auto; }
       .size-xs .kk-where { display: none; }
     </style>`;
-  const shell = (icon, title, body) => `${css}
+  const shell = (icon, title, body, meta = "") => `${css}
     <div class="w size-${size}" data-widget="karakeep_bookmarks">
-      <div class="w-title"><i class="ph-bold ph-${icon}" aria-hidden="true"></i><h3>${esc(title)}</h3></div>
+      <div class="w-title"><i class="ph-bold ph-${icon}" aria-hidden="true"></i><h3>${esc(title)}</h3>${meta}</div>
       ${body}
     </div>`;
 
@@ -107,9 +106,15 @@ export default function render(shadow, ctx) {
       </div>`;
   }).join("");
 
+  // Demo Bookmarks (no Instance yet): a small hint saying what to do next.
+  const meta = data.demo
+    ? `<span class="w-title-meta" title="${esc(t("not_configured_help", "Add a Karakeep Instance under Plugins → Karakeep Core"))}">${esc(t("not_configured", "not configured"))}</span>`
+    : "";
+
   shadow.innerHTML = shell(SOURCE_ICONS[data.source] || "bookmarks-simple", header(data, t),
     rows
       ? `<div class="w-body list-body">${rows}</div>`
-      : `<div class="w-body"><p class="u-muted">${esc(t("empty", "Nothing here yet."))}</p></div>`);
+      : `<div class="w-body"><p class="u-muted">${esc(t("empty", "Nothing here yet."))}</p></div>`,
+    meta);
   fitRows(shadow);
 }

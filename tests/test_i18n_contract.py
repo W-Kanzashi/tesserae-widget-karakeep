@@ -10,7 +10,7 @@ import pytest
 WIDGET = Path(__file__).resolve().parent.parent / "karakeep_bookmarks"
 _LITERAL_T_CALLS = re.compile(r'\bt\("([a-zA-Z0-9_]+)",\s*"([^"]*)"(?=\s*[,\)])')
 _FORM_SUFFIXES = {"zero", "one", "two", "few", "many", "other", "genitive", "accusative"}
-ERROR_CODES = ("core_missing", "not_configured", "instance_missing",
+ERROR_CODES = ("core_missing", "instance_missing",
                "list_unset", "list_missing", "tag_unset", "tag_missing",
                "unreachable", "unauthorized", "forbidden", "not_found", "other")
 
