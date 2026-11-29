@@ -1,0 +1,99 @@
+// karakeep_bookmarks — presentational only.
+// Renders the payload from server.py fetch() into the shadow root: no fetching, no
+// globals, every user-facing string through t(), every dynamic value through esc(),
+// colours from theme tokens only (via Tesserae's widget stylesheet).
+
+const esc = (s) =>
+  String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
+
+const TYPE_ICONS = { link: "link", note: "note", image: "image", pdf: "file-pdf" };
+
+// "3h ago" in the panel's locale (Intl; no hand-rolled units).
+function ago(iso, locale) {
+  const ms = Date.parse(iso);
+  if (!Number.isFinite(ms)) return "";
+  const rtf = new Intl.RelativeTimeFormat(locale, { numeric: "auto", style: "narrow" });
+  const s = Math.round((ms - Date.now()) / 1000); // negative = past
+  const a = Math.abs(s);
+  if (a < 3600) return rtf.format(Math.round(s / 60), "minute");
+  if (a < 86400) return rtf.format(Math.round(s / 3600), "hour");
+  if (a < 30 * 86400) return rtf.format(Math.round(s / 86400), "day");
+  if (a < 365 * 86400) return rtf.format(Math.round(s / (30 * 86400)), "month");
+  return rtf.format(Math.round(s / (365 * 86400)), "year");
+}
+
+function errorMessage(data, t) {
+  const known = {
+    core_missing: t("err_core_missing", "Karakeep Core is not installed or is disabled"),
+    not_configured: t("err_not_configured", "Add a Karakeep Instance under Plugins → Karakeep Core"),
+    instance_missing: t("err_instance_missing", "This Karakeep Instance no longer exists"),
+    unreachable: t("err_unreachable", "Can't reach Karakeep"),
+    unauthorized: t("err_unauthorized", "API key rejected"),
+    forbidden: t("err_forbidden", "API key lacks a required scope"),
+    not_found: t("err_not_found", "Not found on Karakeep"),
+    other: t("err_other", "Karakeep returned an error"),
+  };
+  // Host-made errors (timeout, capability) carry no error_code: show them as-is.
+  return known[data.error_code] || String(data.error);
+}
+
+// Drop trailing rows until the list fits the cell (the shell clips but never trims).
+function fitRows(shadow) {
+  const body = shadow.querySelector(".list-body");
+  if (!body) return;
+  const rows = body.querySelectorAll(".list-row");
+  for (let i = rows.length - 1; i > 0 && body.scrollHeight > body.clientHeight + 1; i--) rows[i].remove();
+}
+
+export default function render(shadow, ctx) {
+  const t = typeof ctx?.t === "function" ? ctx.t : (_key, fallback) => fallback;
+  const locale = ctx?.locale || "en";
+  const size = ["xs", "sm", "md", "lg"].includes(ctx?.cell?.size) ? ctx.cell.size : "md";
+  const data = ctx?.data ?? {};
+  // Layout-only tweaks (no colours): long titles never push the meta out; at xs keep only the age.
+  const css = `<link rel="stylesheet" href="/static/style/spectra-widgets.css">
+    <style>
+      .list-row { grid-template-columns: minmax(0, 1fr) auto; }
+      .size-xs .kk-where { display: none; }
+    </style>`;
+  const shell = (icon, title, body) => `${css}
+    <div class="w size-${size}" data-widget="karakeep_bookmarks">
+      <div class="w-title"><i class="ph-bold ph-${icon}" aria-hidden="true"></i><h3>${esc(title)}</h3></div>
+      ${body}
+    </div>`;
+
+  // Overwrite (never append): the renderer may call render() twice.
+  if (data.error) {
+    shadow.innerHTML = shell("warning-circle", t("title", "Karakeep"),
+      `<div class="w-body"><p class="u-muted">${esc(errorMessage(data, t))}</p></div>`);
+    return;
+  }
+
+  const typeLabels = {
+    note: t("domain_note", "note"),
+    image: t("domain_image", "image"),
+    pdf: t("domain_pdf", "PDF"),
+  };
+  const items = Array.isArray(data.items) ? data.items : [];
+  const rows = items.map((it, i) => {
+    const where = it.type === "link" ? it.domain : typeLabels[it.type] || it.domain;
+    const when = ago(it.created_at, locale);
+    const meta = where && when
+      ? `<span class="kk-where">${esc(where)} · </span>${esc(when)}`
+      : esc(where || when);
+    return `
+      <div class="list-row${i % 2 ? " is-zebra" : ""}">
+        <div class="list-lead">
+          <i class="ph-bold ph-${TYPE_ICONS[it.type] || "bookmark-simple"}" aria-hidden="true"></i>
+          <span class="list-title">${esc(it.title)}</span>
+        </div>
+        <span class="list-meta">${meta}</span>
+      </div>`;
+  }).join("");
+
+  shadow.innerHTML = shell("bookmarks-simple", t("source_all", "Bookmarks"),
+    rows
+      ? `<div class="w-body list-body">${rows}</div>`
+      : `<div class="w-body"><p class="u-muted">${esc(t("empty", "Nothing here yet."))}</p></div>`);
+  fitRows(shadow);
+}

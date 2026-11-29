@@ -5,14 +5,14 @@
   "domain_note": "note",
   "domain_image": "image",
   "domain_pdf": "PDF",
+  "err_core_missing": "Karakeep Core is not installed or is disabled",
+  "err_not_configured": "Add a Karakeep Instance under Plugins → Karakeep Core",
+  "err_instance_missing": "This Karakeep Instance no longer exists",
   "err_unreachable": "Can't reach Karakeep",
   "err_unauthorized": "API key rejected",
   "err_forbidden": "API key lacks a required scope",
   "err_not_found": "Not found on Karakeep",
   "err_other": "Karakeep returned an error",
-  "err_core_missing": "Karakeep Core is not installed or is disabled",
-  "err_instance_missing": "This Karakeep Instance no longer exists",
-  "err_not_configured": "Add a Karakeep Instance under Plugins → Karakeep Core",
   "cell_options.instance.label": "Instance",
   "cell_options.instance.help": "Which Karakeep Instance this cell shows. Add Instances under Plugins → Karakeep Core."
 }
