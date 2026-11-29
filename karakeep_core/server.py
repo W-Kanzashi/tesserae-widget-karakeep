@@ -241,7 +241,35 @@ def blueprint() -> Blueprint:
         flash(f"Removed Instance '{item.get('name') or instance_id}'.", "ok")
         return redirect(url_for("karakeep_core_admin.index"))
 
+    @bp.post("/instances/<instance_id>/test")
+    def test(instance_id: str) -> Response:
+        instance = get_instance(instance_id)
+        if instance is None:
+            abort(404)
+        name = instance["name"]
+        try:  # not /users/me: it needs users:read, which a minimal read-only key lacks
+            client_for(instance).get_json("/bookmarks", {"limit": 1, "includeContent": "false"})
+        except KarakeepError as err:
+            flash(*_connection_problem(name, err))
+        else:
+            flash(f"Connected to {name}: the URL and API Key work.", "ok")
+        return redirect(url_for("karakeep_core_admin.index"))
+
     return bp
+
+
+def _connection_problem(name: str, err: KarakeepError) -> tuple[str, str]:
+    """(flash message, category) for a failed Test connection; never mentions the key itself."""
+    if err.kind == "unreachable":
+        return (f"Can't reach {name}: check the base URL and that the server is up "
+                f"and reachable from Tesserae. ({err.message})", "error")
+    if err.kind == "unauthorized":
+        return (f"{name} answered, but the API Key was rejected: paste a valid key.", "error")
+    if err.kind == "forbidden":
+        return (f"{name} accepted the API Key, but the key is missing a scope: {err.message}", "warn")
+    if err.kind == "not_found":
+        return (f"{name} answered, but not like Karakeep's API: check the base URL.", "error")
+    return f"{name} answered with an unexpected error: {err.message}", "error"
 
 
 def _find(items: list[dict[str, Any]], instance_id: str) -> dict[str, Any]:

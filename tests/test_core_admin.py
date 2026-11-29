@@ -125,6 +125,7 @@ def test_admin_page_offers_edit_and_delete_without_echoing_the_key(host):
 
     assert f'action="/plugins/karakeep_core/instances/{iid}"' in page
     assert f'action="/plugins/karakeep_core/instances/{iid}/delete"' in page
+    assert f'action="/plugins/karakeep_core/instances/{iid}/test"' in page
     assert 'value="Home"' in page  # name and URL are prefilled for editing
     assert "s3cret" not in page and "key-zq" not in page  # the key is never rendered, not even masked
     assert "leave blank to keep" in page.lower()
@@ -134,3 +135,63 @@ def test_admin_page_explains_the_read_only_key_scopes(host):
     page = host.client.get("/plugins/karakeep_core/").get_data(as_text=True)
     for scope in ("bookmarks:read", "lists:read", "tags:read", "feeds:read", "assets:read"):
         assert scope in page
+
+
+# --------------------------------------------------------------------------- test connection
+
+def _test_connection(host, iid):
+    r = host.client.post(f"/plugins/karakeep_core/instances/{iid}/test", follow_redirects=True)
+    assert r.status_code == 200
+    return r.get_data(as_text=True)
+
+
+def test_test_connection_ok_uses_a_one_bookmark_read(host, fake_karakeep):
+    iid = host.add_instance("Home", fake_karakeep.base_url)
+
+    page = _test_connection(host, iid)
+
+    assert 'class="flash flash--ok"' in page
+    assert "Connected to Home" in page
+    (req,) = fake_karakeep.requests
+    assert (req["path"], req["query"].get("limit"), req["auth"]) == ("/api/v1/bookmarks", "1", "Bearer good-key")
+
+
+def test_test_connection_reports_an_unreachable_server(host):
+    import socket
+    with socket.socket() as s:  # a port nothing listens on
+        s.bind(("127.0.0.1", 0))
+        port = s.getsockname()[1]
+    iid = host.add_instance("Home", f"http://127.0.0.1:{port}")
+
+    page = _test_connection(host, iid)
+
+    assert 'class="flash flash--error"' in page
+    assert "Can&#39;t reach Home" in page
+    assert "rejected" not in page
+
+
+def test_test_connection_reports_a_rejected_key(host, fake_karakeep):
+    iid = host.add_instance("Home", fake_karakeep.base_url, api_key="wrong-key")
+
+    page = _test_connection(host, iid)
+
+    assert 'class="flash flash--error"' in page
+    assert "API Key was rejected" in page
+    assert "reach" not in page
+    assert "wrong-key" not in page  # the key never reaches the browser
+
+
+def test_test_connection_reports_a_key_missing_a_scope(host, fake_karakeep):
+    fake_karakeep.route("/api/v1/bookmarks", status=403,
+                        text="API key is missing required scope: bookmarks:read")
+    iid = host.add_instance("Home", fake_karakeep.base_url)
+
+    page = _test_connection(host, iid)
+
+    assert 'class="flash flash--warn"' in page
+    assert "missing a scope" in page and "bookmarks:read" in page
+    assert "rejected" not in page
+
+
+def test_test_connection_on_an_unknown_instance_is_404(host):
+    assert host.client.post("/plugins/karakeep_core/instances/nope/test").status_code == 404

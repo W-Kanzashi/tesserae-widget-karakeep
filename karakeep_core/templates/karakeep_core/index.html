@@ -28,6 +28,9 @@
         <div class="actions">{{ button('Save', icon='floppy-disk') }}</div>
       </form>
       <div class="kk-row-actions">
+        <form method="post" action="{{ url_for('karakeep_core_admin.test', instance_id=i.id) }}" class="inline">
+          {{ button('Test connection', variant='ghost', icon='plugs-connected') }}
+        </form>
         <form method="post" action="{{ url_for('karakeep_core_admin.delete', instance_id=i.id) }}" class="inline"
               onsubmit="return confirm('Remove this Karakeep Instance? Cells using it will show an error.');">
           {{ button('Remove', variant='ghost danger', icon='trash') }}
