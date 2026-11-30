@@ -97,6 +97,68 @@ function countText(data, t, locale) {
   return data.capped ? t("count_capped", "{n}+").replace("{n}", () => num) : num;
 }
 
+// Tag chips: the soft accent fill reads well in some themes, but in others it matches the row
+// background (paper, the zebra rows of most light themes) or its text is too faint. Measure the
+// active theme's colours inside the shadow root and pick the first pairing that holds up:
+// soft fill + accent text, soft fill + primary text, solid accent + on-accent, inverted.
+// Thresholds: a fill must differ from every row background by 1.1:1; text needs 4.5:1 (WCAG AA).
+function rgb(css) {
+  const n = String(css).match(/[\d.]+/g)?.map(Number) ?? [];
+  if (n.length < 3) return null;
+  const [r, g, b, a = 1] = css.startsWith("color(") ? [n[0] * 255, n[1] * 255, n[2] * 255, n[3]] : n;
+  return a === 0 ? null : [r, g, b];
+}
+function luminance([r, g, b]) {
+  const f = (c) => ((c /= 255) <= 0.03928 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4);
+  return 0.2126 * f(r) + 0.7152 * f(g) + 0.0722 * f(b);
+}
+const contrast = (a, b) => {
+  const [hi, lo] = [luminance(a), luminance(b)].sort((x, y) => y - x);
+  return (hi + 0.05) / (lo + 0.05);
+};
+function pickChips(shadow) {
+  const w = typeof shadow.querySelector === "function" ? shadow.querySelector(".w") : null;
+  if (!w || !shadow.querySelector(".kk-tag") || typeof getComputedStyle !== "function") return;
+  const probe = document.createElement("span");
+  probe.hidden = true;
+  w.append(probe);
+  const token = (name) => { probe.style.color = `var(${name})`; return rgb(getComputedStyle(probe).color); };
+  const accent = token("--accent-6"), soft = token("--accent-6-soft"), onAccent = token("--on-accent");
+  const primary = token("--text-primary"), surface = token("--surface");
+  probe.remove();
+  if (![accent, soft, onAccent, primary, surface].every(Boolean)) return;
+  const zebra = shadow.querySelector(".list-row.is-zebra");
+  const backgrounds = [surface, zebra && rgb(getComputedStyle(zebra).backgroundColor)].filter(Boolean);
+  const standsOut = (fill) => backgrounds.every((bg) => contrast(fill, bg) >= 1.1);
+  const mode = standsOut(soft) && contrast(accent, soft) >= 4.5 ? ""
+    : standsOut(soft) && contrast(primary, soft) >= 4.5 ? "text"
+    : standsOut(accent) && contrast(onAccent, accent) >= 4.5 ? "solid"
+    : "invert";
+  if (mode) w.dataset.kkChips = mode;
+}
+
+// Tags: keep only the chips that fit on their one line, then "+N" for the rest, so no tag is
+// ever cut mid-word. Only the first chip may shrink (with "…"), when even it can't fit.
+function fitTags(shadow, t, locale) {
+  if (typeof shadow.querySelectorAll !== "function") return;
+  const fmt = new Intl.NumberFormat(locale);
+  for (const box of shadow.querySelectorAll(".kk-tags")) {
+    const more = box.querySelector(".kk-more");
+    const chips = box.querySelectorAll(".kk-tag");
+    const overflows = () => box.scrollWidth > box.clientWidth + 1;
+    if (overflows()) {
+      more.hidden = false;
+      for (let i = chips.length - 1, hidden = 1; i > 0; i--, hidden++) {
+        chips[i].remove();
+        more.textContent = t("tags_more", "+{n}").replace("{n}", () => fmt.format(hidden));
+        if (!overflows()) break;
+      }
+    }
+    if (more.hidden) more.remove();
+    box.classList.add("is-fitted");
+  }
+}
+
 // Drop trailing rows until the list fits the cell (the shell clips but never trims).
 function fitRows(shadow) {
   const body = shadow.querySelector(".list-body");
@@ -105,27 +167,48 @@ function fitRows(shadow) {
   for (let i = rows.length - 1; i > 0 && body.scrollHeight > body.clientHeight + 1; i--) rows[i].remove();
 }
 
-export default function render(shadow, ctx) {
+export default async function render(shadow, ctx) {
   const t = typeof ctx?.t === "function" ? ctx.t : (_key, fallback) => fallback;
   const locale = ctx?.locale || "en";
   const size = ["xs", "sm", "md", "lg"].includes(ctx?.cell?.size) ? ctx.cell.size : "md";
   const data = ctx?.data ?? {};
-  // Layout-only tweaks (no colours): long titles never push the meta out, a long domain never
-  // takes more than ~half the row; at xs keep only the age. fitRows() trims rows that don't fit.
+  // Layout tweaks, colours from theme tokens only: each row is one column (plus the thumbnail), with the
+  // domain · age line last, under the summary and tags. fitRows() trims rows that don't fit.
   const css = `<link rel="stylesheet" href="/static/style/spectra-widgets.css">
     <style>
-      .list-row { grid-template-columns: minmax(0, 1fr) fit-content(45%); }
-      .list-lead .ph-bold { flex: none; }
-      .list-meta { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
-      .size-xs .kk-where { display: none; }
-      .list-row.has-thumb { grid-template-columns: auto minmax(0, 1fr) fit-content(40%); }
-      .kk-main { min-width: 0; }
+      /* No bold anywhere: the theme's regular weight for every text (.w.w beats .w-title h3). */
+      .w.w, .w.w * { font-weight: var(--fw-regular); }
+      .list-row { grid-template-columns: minmax(0, 1fr); align-items: start; }
+      .list-row.has-thumb { grid-template-columns: auto minmax(0, 1fr); }
+      /* One column of lines per Bookmark, spaced so title, summary, tags and site · age read
+         as separate lines; hierarchy from size and weight first, colour second (paper and the
+         ink-* themes give all three text tokens the same colour). */
+      .kk-main { min-width: 0; display: flex; flex-direction: column; gap: 0.2em; }
+      .list-lead { align-items: flex-start; }
+      .list-lead .ph-bold, .kk-favicon { flex: none; margin-top: 0.15em; }
+      /* Title: up to two lines, a step heavier than the rest; larger in full-panel cells. */
+      .w.w .list-title { font-weight: var(--fw-medium); white-space: normal; line-height: 1.15;
+        display: -webkit-box; -webkit-line-clamp: 2; line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+      .size-lg .list-title { font-size: var(--fs-lead); }
+      .kk-summary { margin: 0; font-size: var(--fs-label); line-height: 1.3; color: var(--text-secondary);
+        display: -webkit-box; -webkit-line-clamp: 2; line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+      /* Tags: filled chips (no borders, they vanish when dithered) in the tags accent. */
+      .kk-tags { display: flex; gap: var(--space-1); font-size: var(--fs-label); overflow: hidden; }
+      .kk-tag, .kk-more { flex: none; white-space: nowrap; line-height: 1.35; }
+      .kk-tag { padding: 0 0.45em; background: var(--accent-6-soft); color: var(--accent-6);
+        border-radius: var(--pill-radius, 0); }
+      .kk-more { color: var(--text-secondary); }
+      /* Fallback pairings, chosen by pickChips() from the theme's measured contrast. */
+      .w[data-kk-chips="text"] .kk-tag { color: var(--text-primary); }
+      .w[data-kk-chips="solid"] .kk-tag { background: var(--accent-6); color: var(--on-accent); }
+      .w[data-kk-chips="invert"] .kk-tag { background: var(--text-primary); color: var(--surface); }
+      .kk-tags.is-fitted .kk-tag:first-child { flex-shrink: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+      /* Site · age: the quietest line. */
+      .list-meta { display: block; min-width: 0; overflow: hidden; text-overflow: ellipsis;
+        font-size: var(--fs-caption); line-height: 1.25; color: var(--text-muted); }
       .kk-thumb { width: 4.5em; height: 3em; object-fit: cover; border-radius: 0.25em; }
-      .kk-favicon { width: 1em; height: 1em; flex: none; object-fit: contain; }
-      .kk-summary { margin: 0.15em 0 0; font-size: 0.85em; line-height: 1.25;
-        display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+      .kk-favicon { width: 1em; height: 1em; object-fit: contain; }
       .kk-caption { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-      .kk-tags { font-size: 0.8em; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
     </style>`;
   const shell = (icon, title, body, meta = "") => `${css}
     <div class="w size-${size}" data-widget="karakeep_bookmarks">
@@ -178,7 +261,7 @@ export default function render(shadow, ctx) {
     const favicon = inlineImage(it.favicon);
     const thumb = roomy ? inlineImage(it.thumbnail) : "";
     const tags = Array.isArray(it.tags) ? it.tags.filter((x) => String(x ?? "").trim()) : [];
-    const summary = size !== "xs" ? String(it.summary ?? "").trim() : "";
+    const summary = size === "lg" ? String(it.summary ?? "").trim() : ""; // full-panel cells only
     const icon = favicon
       ? `<img class="kk-favicon" src="${esc(favicon)}" alt="">`
       : `<i class="ph-bold ph-${TYPE_ICONS[it.type] || "bookmark-simple"}" aria-hidden="true"></i>`;
@@ -187,13 +270,17 @@ export default function render(shadow, ctx) {
           ${icon}
           <span class="list-title">${esc(demo[it.id] ?? it.title)}</span>
         </div>`;
-    const extra = (summary ? `<p class="kk-summary u-muted">${esc(summary)}</p>` : "")
-      + (tags.length ? `<div class="kk-tags u-muted">${tags.map((x) => esc(`#${x}`)).join(" ")}</div>` : "");
+    // Title, then summary, then tags, then the domain · age line.
+    const extra = (summary ? `<p class="kk-summary">${esc(summary)}</p>` : "")
+      + (tags.length
+        ? `<div class="kk-tags">${tags.map((x) => `<span class="kk-tag">${esc(x)}</span>`).join("")}`
+          + `<span class="kk-more" hidden></span></div>`
+        : "")
+      + (meta ? `<span class="list-meta">${meta}</span>` : "");
     return `
       <div class="list-row${thumb ? " has-thumb" : ""}${i % 2 ? " is-zebra" : ""}">
         ${thumb ? `<img class="kk-thumb" src="${esc(thumb)}" alt="">` : ""}
-        ${extra ? `<div class="kk-main">${lead}${extra}</div>` : lead}
-        <span class="list-meta">${meta}</span>
+        <div class="kk-main">${lead}${extra}</div>
       </div>`;
   }).join("");
 
@@ -202,5 +289,14 @@ export default function render(shadow, ctx) {
       ? `<div class="w-body list-body">${rows}</div>`
       : `<div class="w-body"><p class="u-muted">${esc(t("empty", "Nothing here yet."))}</p></div>`,
     meta);
+  // Measure the final layout: Tesserae's widget stylesheet (a <link> in the shadow root, so it
+  // loads after innerHTML) and the theme's font must be in, or the fit is done on the wrong
+  // sizes. composer.js awaits render(), so the screenshot waits for this.
+  const link = typeof shadow.querySelector === "function" ? shadow.querySelector('link[rel="stylesheet"]') : null;
+  if (link && !link.sheet) await new Promise((done) => { link.onload = link.onerror = done; });
+  const fonts = typeof document !== "undefined" ? document.fonts?.ready : null;
+  if (fonts) await fonts;
+  pickChips(shadow);
+  fitTags(shadow, t, locale);
   fitRows(shadow);
 }

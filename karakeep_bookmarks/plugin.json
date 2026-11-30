@@ -220,7 +220,7 @@
       "label": "Show summary",
       "default": false,
       "advanced": true,
-      "help": "Each row shows Karakeep's AI summary, when there is one."
+      "help": "Large cells show each Bookmark's AI summary from Karakeep, when there is one."
     },
     {
       "name": "show_favicon",

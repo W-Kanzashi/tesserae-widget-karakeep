@@ -74,7 +74,7 @@ Each **Karakeep, Bookmarks** cell has these options. The first few are always vi
 | **Include archived** | off | Also show Bookmarks you archived in Karakeep. |
 | **Title** | Source's name | Header text. |
 | **Show tags** | off | Each row lists the Bookmark's tags. |
-| **Show summary** | off | Each row shows Karakeep's AI summary when it has one. |
+| **Show summary** | off | Large cells show each Bookmark's AI summary from Karakeep, when it has one. |
 | **Show favicon** | off | Each link shows its site icon. |
 | **Show thumbnails** | off | Medium and large cells show each link's preview image: the one Karakeep stored (needs `assets:read`), else the page's own. |
 | **Refresh** | With dashboard | How often Karakeep is asked; see [Refresh and stale data](#refresh-and-stale-data). |
@@ -165,7 +165,7 @@ Rules (checked by `tests/test_i18n_contract.py`, same as Tesserae's own widget c
   (or `_genitive`, `_accusative`); no other extra keys.
 - Don't translate relative ages ("3h ago") or numbers ("1,234", "500+"): `client.js`
   formats them with `Intl` in the panel's locale (`ctx.locale`). Only the `{n}+` pattern
-  of `count_capped` is a string.
+  of `count_capped` and the `+{n}` of `tags_more` (tags that didn't fit) are strings.
 
 Check your file, then preview it:
 
@@ -193,6 +193,8 @@ python -m pip install -r requirements-dev.txt
 python -m pytest -q
 python tools/validate_manifest.py
 ```
+
+To see the widget in every Tesserae theme while changing `client.js`, run the prototype page: `TESSERAE_DIR=~/path/to/tesserae bun tools/prototype/server.ts` (details in [tests/README.md](tests/README.md#prototype-page-toolsprototype-no-tesserae-server)).
 
 Plugin code uses only the Python standard library (Pillow is optional, for favicons and thumbnails) and never reads environment variables. The domain vocabulary is in [GLOSSARY.md](GLOSSARY.md); decisions are in [docs/adr](docs/adr).
 
