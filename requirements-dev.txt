@@ -1,0 +1,5 @@
+# Test/CI only. Plugin code is stdlib-only; Flask is provided by the Tesserae host.
+flask>=3,<4
+pytest>=8
+jsonschema>=4.21,<5
+pillow>=10.2,<14  # always present on a Tesserae host; tests also cover the no-Pillow path

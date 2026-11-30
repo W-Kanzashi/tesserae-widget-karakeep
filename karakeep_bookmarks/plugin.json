@@ -1,0 +1,268 @@
+{
+  "tesserae_compat": "1.x",
+  "name": "Karakeep, Bookmarks",
+  "version": "0.1.0",
+  "kind": "widget",
+  "description": "Your newest Karakeep Bookmarks: title, domain and age. Read-only.",
+  "icon": "ph-bookmarks-simple",
+  "category": "reading",
+  "locales": [
+    "en"
+  ],
+  "supports": {
+    "sizes": [
+      "xs",
+      "sm",
+      "md",
+      "lg"
+    ]
+  },
+  "requires": [
+    "network:*",
+    "settings:plugin"
+  ],
+  "render": {
+    "needs_network": true,
+    "per_placement": true
+  },
+  "cell_options": [
+    {
+      "name": "instance",
+      "type": "select",
+      "label": "Instance",
+      "choices_from": "instances",
+      "default": "",
+      "help": "Which Karakeep Instance this cell shows; empty means the first Instance. Add, rename or test Instances under Plugins → Karakeep Core."
+    },
+    {
+      "name": "source",
+      "type": "select",
+      "label": "Source",
+      "default": "all",
+      "choices": [
+        {
+          "value": "all",
+          "label": "All"
+        },
+        {
+          "value": "favourites",
+          "label": "Favourites"
+        },
+        {
+          "value": "list",
+          "label": "List"
+        },
+        {
+          "value": "tag",
+          "label": "Tag"
+        },
+        {
+          "value": "feed",
+          "label": "Feed"
+        },
+        {
+          "value": "search",
+          "label": "Search Query"
+        }
+      ],
+      "help": "Which Bookmarks this cell shows."
+    },
+    {
+      "name": "list_id",
+      "type": "select",
+      "label": "List",
+      "choices_from": "lists",
+      "default": "",
+      "show_if": {
+        "source": "list"
+      },
+      "help": "Choices come from the selected Instance. After changing the Instance, save and reopen this cell to refresh them."
+    },
+    {
+      "name": "tag_id",
+      "type": "select",
+      "label": "Tag",
+      "choices_from": "tags",
+      "default": "",
+      "show_if": {
+        "source": "tag"
+      },
+      "help": "Choices come from the selected Instance. After changing the Instance, save and reopen this cell to refresh them."
+    },
+    {
+      "name": "feed_id",
+      "type": "select",
+      "label": "Feed",
+      "choices_from": "feeds",
+      "default": "__all__",
+      "show_if": {
+        "source": "feed"
+      },
+      "help": "A Feed, or All feeds. Choices come from the selected Instance. After changing the Instance, save and reopen this cell to refresh them."
+    },
+    {
+      "name": "query",
+      "type": "string",
+      "label": "Search Query",
+      "default": "",
+      "placeholder": "#rust is:fav",
+      "show_if": {
+        "source": "search"
+      },
+      "help": "Anything in Karakeep's search query language, sent as typed. Feed and Search Query Sources need search (Meilisearch) on the Karakeep Instance."
+    },
+    {
+      "name": "display",
+      "type": "select",
+      "label": "Display",
+      "default": "list",
+      "choices": [
+        {
+          "value": "list",
+          "label": "List"
+        },
+        {
+          "value": "count",
+          "label": "Count"
+        }
+      ],
+      "help": "List shows the newest Bookmarks; Count shows how many there are (up to 500+). Extra-small cells always show Count."
+    },
+    {
+      "name": "types",
+      "type": "multiselect",
+      "label": "Types",
+      "default": [],
+      "choices": [
+        {
+          "value": "link",
+          "label": "Link"
+        },
+        {
+          "value": "note",
+          "label": "Note"
+        },
+        {
+          "value": "image",
+          "label": "Image"
+        },
+        {
+          "value": "pdf",
+          "label": "PDF"
+        }
+      ],
+      "help": "Show only these Bookmark Types. None picked shows every type."
+    },
+    {
+      "name": "max_items",
+      "type": "number",
+      "label": "Max items",
+      "default": 20,
+      "min": 1,
+      "max": 100,
+      "step": 1,
+      "help": "The most Bookmarks this cell lists; fewer are shown when the cell is too small."
+    },
+    {
+      "name": "since",
+      "type": "select",
+      "label": "Since",
+      "default": "any",
+      "advanced": true,
+      "choices": [
+        {
+          "value": "24h",
+          "label": "Last 24 hours"
+        },
+        {
+          "value": "7d",
+          "label": "Last 7 days"
+        },
+        {
+          "value": "30d",
+          "label": "Last 30 days"
+        },
+        {
+          "value": "any",
+          "label": "Any time"
+        }
+      ],
+      "help": "Hide Bookmarks saved before this."
+    },
+    {
+      "name": "include_archived",
+      "type": "boolean",
+      "label": "Include archived",
+      "default": false,
+      "advanced": true,
+      "help": "Also show Bookmarks you archived in Karakeep."
+    },
+    {
+      "name": "title",
+      "type": "string",
+      "label": "Title",
+      "default": "",
+      "advanced": true,
+      "placeholder": "Source name",
+      "help": "Header text. Leave blank to use the Source's name."
+    },
+    {
+      "name": "show_tags",
+      "type": "boolean",
+      "label": "Show tags",
+      "default": false,
+      "advanced": true,
+      "help": "Each row lists the Bookmark's tags."
+    },
+    {
+      "name": "show_summary",
+      "type": "boolean",
+      "label": "Show summary",
+      "default": false,
+      "advanced": true,
+      "help": "Each row shows Karakeep's AI summary, when there is one."
+    },
+    {
+      "name": "show_favicon",
+      "type": "boolean",
+      "label": "Show favicon",
+      "default": false,
+      "advanced": true,
+      "help": "Each link shows its site icon."
+    },
+    {
+      "name": "show_thumbnails",
+      "type": "boolean",
+      "label": "Show thumbnails",
+      "default": false,
+      "advanced": true,
+      "help": "Medium and large cells show each link's preview image: the one Karakeep stored (needs the Attachments read scope), else the page's own. Not shown in small cells."
+    },
+    {
+      "name": "refresh",
+      "type": "select",
+      "label": "Refresh",
+      "default": "dashboard",
+      "advanced": true,
+      "choices": [
+        {
+          "value": "dashboard",
+          "label": "With dashboard"
+        },
+        {
+          "value": "5",
+          "label": "5 minutes"
+        },
+        {
+          "value": "15",
+          "label": "15 minutes"
+        },
+        {
+          "value": "60",
+          "label": "60 minutes"
+        }
+      ],
+      "help": "How often Karakeep is asked for new Bookmarks. With dashboard = on every refresh of the dashboard. The last good result is always kept and shown, marked stale, if Karakeep can't be reached."
+    }
+  ]
+}

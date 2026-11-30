@@ -1,0 +1,108 @@
+{
+  "bookmarks": [
+    {
+      "modifiedAt": null,
+      "archived": false,
+      "favourited": false,
+      "taggingStatus": "pending",
+      "summarizationStatus": null,
+      "embeddingStatus": null,
+      "note": null,
+      "summary": null,
+      "userId": "p2m7c4x9k1b8w3t6y0d5q2hs",
+      "id": "f7q1w4e8r2t6y0u3i5o9p2as",
+      "firstCreatedAt": "2026-11-29T06:00:11.000Z",
+      "createdAt": "2026-11-29T06:00:11.000Z",
+      "title": "Show HN: A self-hosted e-ink dashboard",
+      "source": "rss",
+      "tags": [],
+      "content": {
+        "type": "link",
+        "url": "https://news.ycombinator.com/item?id=45000001",
+        "title": null,
+        "description": null,
+        "imageUrl": null,
+        "favicon": null,
+        "readerViewStatus": null,
+        "readerViewScore": null,
+        "preferredPreview": "overview",
+        "crawledAt": null,
+        "crawlStatus": "pending",
+        "author": null,
+        "publisher": null,
+        "datePublished": null,
+        "dateModified": null,
+        "htmlContent": null
+      },
+      "assets": []
+    },
+    {
+      "modifiedAt": "2026-11-28T09:15:02.000Z",
+      "archived": false,
+      "favourited": true,
+      "taggingStatus": "success",
+      "summarizationStatus": "success",
+      "embeddingStatus": null,
+      "note": null,
+      "summary": "A walkthrough of how Rust's zero-cost abstractions compile down to the same machine code as hand-written loops.",
+      "userId": "p2m7c4x9k1b8w3t6y0d5q2hs",
+      "id": "k8r2v5n1x7c3m9q4w6t0b2da",
+      "firstCreatedAt": "2026-11-28T09:14:03.000Z",
+      "createdAt": "2026-11-28T09:14:03.000Z",
+      "title": null,
+      "source": "extension",
+      "tags": [
+        {
+          "id": "t1h4n8c2v6x0m3k7q9w5b1ea",
+          "name": "rust",
+          "attachedBy": "human"
+        },
+        {
+          "id": "t2j5p9d3w7y1n4l8r0x6c2fb",
+          "name": "programming",
+          "attachedBy": "human"
+        },
+        {
+          "id": "t3k6q0e4x8z2o5m9s1y7d3gc",
+          "name": "performance",
+          "attachedBy": "ai"
+        }
+      ],
+      "content": {
+        "type": "link",
+        "url": "https://blog.example.com/posts/zero-cost-abstractions?utm_source=newsletter",
+        "title": "Zero-cost abstractions in practice",
+        "description": "How iterators, closures and generics get optimised away.",
+        "imageUrl": "https://blog.example.com/og/zero-cost.png",
+        "favicon": "https://blog.example.com/favicon.ico",
+        "imageAssetId": "4d1c8a7e-2b3f-4e6a-9c5d-0a1b2c3d4e5f",
+        "screenshotAssetId": "7f2e9b1a-5c4d-4a8b-b3e6-1d2c3b4a5f60",
+        "readerViewStatus": "readable",
+        "readerViewScore": 88,
+        "preferredPreview": "reader_view",
+        "crawledAt": "2026-11-28T09:14:20.000Z",
+        "crawlStatus": "success",
+        "author": "A. Writer",
+        "publisher": "Example Blog",
+        "datePublished": "2026-11-20T00:00:00.000Z",
+        "dateModified": null,
+        "htmlContent": null
+      },
+      "assets": [
+        {
+          "id": "4d1c8a7e-2b3f-4e6a-9c5d-0a1b2c3d4e5f",
+          "assetType": "bannerImage",
+          "fileName": "banner.png",
+          "size": 48211
+        },
+        {
+          "id": "7f2e9b1a-5c4d-4a8b-b3e6-1d2c3b4a5f60",
+          "assetType": "screenshot",
+          "fileName": "screenshot.png",
+          "size": 312044
+        }
+      ]
+    }
+  ],
+  "nextCursor": "2"
+}
