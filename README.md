@@ -127,8 +127,6 @@ v0.32.0 is the oldest release that has `GET /api/v1/feeds` (the Feed dropdown an
 - On v0.31.x the widgets work except for Feeds: the Feed dropdown shows a note instead of the list, and a Feed cell that names a Feed shows "Not found on Karakeep". Use the **Search Query** Source with `feed:"Name"` or `source:rss` (needs v0.31) in the meantime.
 - Below v0.24 the `age:` and `feed:` search qualifiers (used by Since and the Feed Source) are missing; those releases aren't supported.
 
-How the floor was determined, with the evidence and the version-by-version matrix, is in [docs/compatibility.md](docs/compatibility.md).
-
 ### Tesserae version notes
 
 - The widget's dropdowns follow the cell's selected Instance (List, Tag and Feed lists) from **Tesserae 0.514.0**, which passes the cell's saved options to dropdown providers. On an older Tesserae they always list the first Instance's data, so use Tesserae 0.514.0 or newer if you have more than one Instance.
@@ -194,9 +192,7 @@ python -m pytest -q
 python tools/validate_manifest.py
 ```
 
-To see the widget in every Tesserae theme while changing `client.js`, run the prototype page: `TESSERAE_DIR=~/path/to/tesserae bun tools/prototype/server.ts` (details in [tests/README.md](tests/README.md#prototype-page-toolsprototype-no-tesserae-server)).
-
-Plugin code uses only the Python standard library (Pillow is optional, for favicons and thumbnails) and never reads environment variables. The domain vocabulary is in [GLOSSARY.md](GLOSSARY.md); decisions are in [docs/adr](docs/adr).
+Plugin code uses only the Python standard library (Pillow is optional, for favicons and thumbnails) and never reads environment variables.
 
 ## Licence
 

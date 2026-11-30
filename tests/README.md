@@ -106,22 +106,6 @@ as above). Add `&locale=fr`, `&theme=dark` or `&fresh=1` to a URL to vary the re
 plugins must be installed/symlinked into that Tesserae (`plugins/karakeep_core`,
 `plugins/karakeep_bookmarks`). Exits 2 with a hint when the variables are unset.
 
-### Prototype page (`tools/prototype/`, no Tesserae server)
-
-Every theme side by side, with the cell options as toggles. Needs [Bun](https://bun.sh) and a
-Tesserae checkout (only its files are read; nothing of Tesserae runs but `composer.js` in the page):
-
-```sh
-TESSERAE_DIR=~/path/to/tesserae bun tools/prototype/server.ts   # http://127.0.0.1:4321/
-```
-
-Each preview is Tesserae's own cell markup (`templates/compose.html`), mounted by its real
-`static/composer.js` with its Spectra tokens/themes, styles, Phosphor icons and bundled fonts,
-all served from `TESSERAE_DIR` unchanged; the theme and style lists are read from its
-stylesheets. `client.js` and `strings/` come from this repo and the page reloads itself when
-they change. Data is sample payloads in `fetch()`'s shape (`tools/prototype/sample.ts`): no
-Karakeep, no `server.py`. It shows the browser rendering, not the dithered e-ink frame.
-
 `client.js` is presentational and not unit-tested; check it with Tesserae's dev preview
 (`/_test/render?plugin=karakeep_bookmarks&size=xs|sm|md|lg`), with real data via
 `tools/dev_preview.py` (above).
