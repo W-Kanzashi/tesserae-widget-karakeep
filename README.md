@@ -74,7 +74,7 @@ Each **Karakeep, Bookmarks** cell has these options. The first few are always vi
 | **Include archived** | off | Also show Bookmarks you archived in Karakeep. |
 | **Title** | Source's name | Header text. |
 | **Show tags** | off | Each row lists the Bookmark's tags. |
-| **Show summary** | off | Each row shows Karakeep's AI summary when it has one. |
+| **Show summary** | off | Large cells show each Bookmark's AI summary from Karakeep, when it has one. |
 | **Show favicon** | off | Each link shows its site icon. |
 | **Show thumbnails** | off | Medium and large cells show each link's preview image: the one Karakeep stored (needs `assets:read`), else the page's own. |
 | **Refresh** | With dashboard | How often Karakeep is asked; see [Refresh and stale data](#refresh-and-stale-data). |
@@ -127,8 +127,6 @@ v0.32.0 is the oldest release that has `GET /api/v1/feeds` (the Feed dropdown an
 - On v0.31.x the widgets work except for Feeds: the Feed dropdown shows a note instead of the list, and a Feed cell that names a Feed shows "Not found on Karakeep". Use the **Search Query** Source with `feed:"Name"` or `source:rss` (needs v0.31) in the meantime.
 - Below v0.24 the `age:` and `feed:` search qualifiers (used by Since and the Feed Source) are missing; those releases aren't supported.
 
-How the floor was determined, with the evidence and the version-by-version matrix, is in [docs/compatibility.md](docs/compatibility.md).
-
 ### Tesserae version notes
 
 - The widget's dropdowns follow the cell's selected Instance (List, Tag and Feed lists) from **Tesserae 0.514.0**, which passes the cell's saved options to dropdown providers. On an older Tesserae they always list the first Instance's data, so use Tesserae 0.514.0 or newer if you have more than one Instance.
@@ -165,7 +163,7 @@ Rules (checked by `tests/test_i18n_contract.py`, same as Tesserae's own widget c
   (or `_genitive`, `_accusative`); no other extra keys.
 - Don't translate relative ages ("3h ago") or numbers ("1,234", "500+"): `client.js`
   formats them with `Intl` in the panel's locale (`ctx.locale`). Only the `{n}+` pattern
-  of `count_capped` is a string.
+  of `count_capped` and the `+{n}` of `tags_more` (tags that didn't fit) are strings.
 
 Check your file, then preview it:
 
@@ -194,7 +192,7 @@ python -m pytest -q
 python tools/validate_manifest.py
 ```
 
-Plugin code uses only the Python standard library (Pillow is optional, for favicons and thumbnails) and never reads environment variables. The domain vocabulary is in [GLOSSARY.md](GLOSSARY.md); decisions are in [docs/adr](docs/adr).
+Plugin code uses only the Python standard library (Pillow is optional, for favicons and thumbnails) and never reads environment variables.
 
 ## Licence
 
