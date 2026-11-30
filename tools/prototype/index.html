@@ -1,0 +1,176 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Karakeep widget prototype</title>
+  <style>
+    :root {
+      --bg: #f4f4f2; --panel: #fff; --text: #1d1d1b; --muted: #6b6b66; --line: #dcdcd6; --accent: #0d8c7e;
+      color-scheme: light dark;
+    }
+    @media (prefers-color-scheme: dark) {
+      :root { --bg: #161615; --panel: #1f1f1d; --text: #ecece8; --muted: #9a9a93; --line: #34342f; --accent: #3cc2b1; }
+    }
+    * { box-sizing: border-box; }
+    body { margin: 0; background: var(--bg); color: var(--text); font: 14px/1.4 system-ui, sans-serif; display: flex; min-height: 100vh; }
+    aside { width: 280px; flex: none; background: var(--panel); border-right: 1px solid var(--line); padding: 16px;
+      position: sticky; top: 0; height: 100vh; overflow: auto; }
+    main { flex: 1; min-width: 0; padding: 16px; }
+    h1 { font-size: 16px; margin: 0 0 4px; }
+    .hint { color: var(--muted); font-size: 12px; margin: 0 0 12px; }
+    fieldset { border: 0; border-top: 1px solid var(--line); margin: 0; padding: 12px 0; }
+    legend { font-weight: 600; padding: 0 0 6px; font-size: 12px; text-transform: uppercase; letter-spacing: .04em; color: var(--muted); }
+    label { display: flex; align-items: center; gap: 6px; padding: 2px 0; }
+    select, input[type=text], input[type=number] { width: 100%; font: inherit; padding: 4px 6px; border: 1px solid var(--line);
+      border-radius: 6px; background: var(--bg); color: var(--text); }
+    .row { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; }
+    .themes { display: grid; grid-template-columns: 1fr 1fr; gap: 0 8px; }
+    .themes label { font-size: 13px; }
+    .links { display: flex; gap: 10px; font-size: 12px; margin-bottom: 6px; }
+    .links button { background: none; border: 0; padding: 0; color: var(--accent); cursor: pointer; font: inherit; }
+    .grid { display: grid; gap: 16px; grid-template-columns: repeat(auto-fill, var(--card-w)); }
+    figure { margin: 0; width: var(--card-w); }
+    figcaption { font-size: 12px; color: var(--muted); margin-bottom: 4px; display: flex; justify-content: space-between; gap: 8px; }
+    figcaption a { color: var(--muted); }
+    .frame { width: var(--card-w); height: var(--card-h); overflow: hidden; border: 1px solid var(--line); border-radius: 4px; background: #fff; }
+    .frame iframe { border: 0; width: var(--cell-w); height: var(--cell-h); transform: scale(var(--scale)); transform-origin: 0 0; display: block; }
+    @media (max-width: 720px) { body { flex-direction: column; } aside { width: auto; height: auto; position: static; border-right: 0; border-bottom: 1px solid var(--line); } }
+  </style>
+</head>
+<body>
+  <aside>
+    <h1>Karakeep, Bookmarks</h1>
+    <p class="hint">Rendered by Tesserae's own composer.js, themes and styles. Reloads by itself when client.js changes.</p>
+    <form id="f">
+      <fieldset>
+        <legend>Cell</legend>
+        <div class="row">
+          <label>Size <select name="size"></select></label>
+          <label>Zoom <select name="zoom">
+            <option value="auto">fit</option><option value="1">100%</option><option value="0.75">75%</option><option value="0.5">50%</option>
+          </select></label>
+        </div>
+        <label>Style <select name="style"></select></label>
+        <label>Locale <input type="text" name="locale" value="en"></label>
+      </fieldset>
+      <fieldset>
+        <legend>Options</legend>
+        <div class="row">
+          <label>Display <select name="display"><option>list</option><option>count</option></select></label>
+          <label>Source <select name="source">
+            <option>all</option><option>favourites</option><option>list</option><option>tag</option><option>feed</option><option>search</option>
+          </select></label>
+        </div>
+        <label>Title <input type="text" name="title" placeholder="Source's name"></label>
+        <label><input type="checkbox" name="show_tags"> Show tags</label>
+        <label><input type="checkbox" name="show_summary"> Show summary</label>
+        <label><input type="checkbox" name="show_favicon"> Show favicon</label>
+        <label><input type="checkbox" name="show_thumbnails"> Show thumbnails</label>
+        <div class="links"><button type="button" id="all-on">all on</button><button type="button" id="all-off">all off</button></div>
+      </fieldset>
+      <fieldset>
+        <legend>Data</legend>
+        <div class="row">
+          <label>State <select name="state">
+            <option value="ok">normal</option><option value="stale">stale</option><option value="demo">demo</option>
+            <option value="empty">empty</option><option value="error">error</option>
+          </select></label>
+          <label>Items <input type="number" name="items" min="0" max="12" value="12"></label>
+        </div>
+      </fieldset>
+      <fieldset>
+        <legend>Themes</legend>
+        <div class="links"><button type="button" id="th-all">all</button><button type="button" id="th-none">none</button></div>
+        <div class="themes" id="themes"></div>
+      </fieldset>
+    </form>
+  </aside>
+  <main><div class="grid" id="grid"></div></main>
+
+<script type="module">
+const form = document.getElementById("f");
+const grid = document.getElementById("grid");
+const themesBox = document.getElementById("themes");
+const TOGGLES = ["show_tags", "show_summary", "show_favicon", "show_thumbnails"];
+const meta = await (await fetch("/api/meta")).json();
+
+for (const [id, [w, h]] of Object.entries(meta.sizes)) form.elements.size.add(new Option(`${id} · ${w}×${h}`, id));
+form.elements.size.value = "md";
+form.elements.style.add(new Option("match theme (movement themes)", "match"));
+for (const s of meta.styles) form.elements.style.add(new Option(s, s));
+form.elements.style.value = "match";
+for (const t of meta.themes) {
+  themesBox.insertAdjacentHTML("beforeend", `<label><input type="checkbox" name="theme" value="${t}" checked> ${t}</label>`);
+}
+
+// Settings live in the URL hash, so a reload (or a shared link) keeps them.
+function read() {
+  const fd = new FormData(form);
+  const s = Object.fromEntries([...fd.entries()].filter(([k]) => k !== "theme"));
+  for (const k of TOGGLES) s[k] = fd.has(k) ? "1" : "0";
+  s.themes = fd.getAll("theme").join(",");
+  return s;
+}
+function write(s) {
+  for (const [k, v] of Object.entries(s)) {
+    const el = form.elements[k];
+    if (!el || k === "theme") continue;
+    if (el.type === "checkbox") el.checked = v === "1";
+    else el.value = v;
+  }
+  if (typeof s.themes === "string") {
+    const on = new Set(s.themes.split(","));
+    for (const box of form.querySelectorAll('input[name="theme"]')) box.checked = on.has(box.value);
+  }
+}
+write(Object.fromEntries(new URLSearchParams(location.hash.slice(1))));
+
+const movement = new Set(meta.styles);
+function render() {
+  const s = read();
+  history.replaceState(null, "", "#" + new URLSearchParams(s));
+  const [w, h] = meta.sizes[s.size];
+  const avail = grid.clientWidth || 800;
+  // "fit": two cells per row (one for lg), never enlarged.
+  const perRow = w > 700 ? 1 : 2;
+  const scale = s.zoom === "auto" ? Math.min(1, ((avail - 16 * (perRow - 1)) / perRow - 2) / w) : Number(s.zoom);
+  grid.style.setProperty("--cell-w", w + "px");
+  grid.style.setProperty("--cell-h", h + "px");
+  grid.style.setProperty("--scale", scale);
+  grid.style.setProperty("--card-w", Math.round(w * scale) + 2 + "px");
+  grid.style.setProperty("--card-h", Math.round(h * scale) + 2 + "px");
+  const params = { ...s };
+  delete params.themes; delete params.zoom;
+  grid.innerHTML = "";
+  for (const theme of s.themes.split(",").filter(Boolean)) {
+    const style = s.style === "match" ? (movement.has(theme) ? theme : "standard") : s.style;
+    const src = "/frame?" + new URLSearchParams({ ...params, theme, style });
+    grid.insertAdjacentHTML("beforeend", `
+      <figure>
+        <figcaption><span>${theme} · ${style}</span><a href="${src}" target="_blank" rel="noopener">open</a></figcaption>
+        <div class="frame"><iframe loading="lazy" src="${src}" title="${theme}"></iframe></div>
+      </figure>`);
+  }
+}
+form.addEventListener("input", render);
+form.addEventListener("change", render);
+addEventListener("resize", () => { clearTimeout(render.t); render.t = setTimeout(render, 150); });
+const setAll = (sel, on) => { for (const b of form.querySelectorAll(sel)) b.checked = on; render(); };
+document.getElementById("all-on").onclick = () => setAll(TOGGLES.map((k) => `[name=${k}]`).join(","), true);
+document.getElementById("all-off").onclick = () => setAll(TOGGLES.map((k) => `[name=${k}]`).join(","), false);
+document.getElementById("th-all").onclick = () => setAll('input[name="theme"]', true);
+document.getElementById("th-none").onclick = () => setAll('input[name="theme"]', false);
+render();
+
+// Live reload: re-render the cells when client.js / strings / samples change on disk.
+let version = (await (await fetch("/api/version")).json()).version;
+setInterval(async () => {
+  try {
+    const v = (await (await fetch("/api/version")).json()).version;
+    if (v !== version) { version = v; location.reload(); }
+  } catch { /* server restarting */ }
+}, 1000);
+</script>
+</body>
+</html>
