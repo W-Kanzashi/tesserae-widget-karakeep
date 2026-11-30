@@ -1,6 +1,6 @@
-<img src="assets/icon.svg" width="64" height="64" alt="">
+<img src="assets/icon.png" width="64" height="64" alt="">
 
-# tesserae-karakeep-widget
+# tesserae-widget-karakeep
 
 Your [Karakeep](https://karakeep.app) Bookmarks on a [Tesserae](https://github.com/dmellok/tesserae) e-ink dashboard: the newest ones as a list, or how many there are as a count. Display only: nothing is ever written back to Karakeep.
 
