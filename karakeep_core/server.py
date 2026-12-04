@@ -50,10 +50,14 @@ inside an app context; pass ``data_dir`` explicitly to use them without one.
 """
 from __future__ import annotations
 
+import http.client
+import ipaddress
 import json
 import os
 import secrets
 import socket
+import threading
+import time
 import urllib.error
 import urllib.parse
 import urllib.request
@@ -66,8 +70,11 @@ from werkzeug.wrappers import Response
 PLUGIN_ID = "karakeep_core"
 _INSTANCES_FILE = "instances.json"
 MAX_TIMEOUT = 4.0
+MAX_JSON_BYTES = 4 * 1024 * 1024
+_READ_CHUNK = 64 * 1024
 USER_AGENT = "tesserae/0.1 (+karakeep_core)"
 ERROR_KINDS = ("unreachable", "unauthorized", "forbidden", "not_found", "other")
+_STORAGE_LOCK = threading.Lock()
 
 
 # --------------------------------------------------------------------------- storage
@@ -101,6 +108,8 @@ def _save(items: list[dict[str, Any]], data_dir: str | Path | None = None) -> No
     try:
         with os.fdopen(fd, "w", encoding="utf-8") as fh:
             fh.write(json.dumps({"instances": items}, indent=2))
+            fh.flush()
+            os.fsync(fh.fileno())
         os.replace(tmp, path)  # atomic
     except BaseException:
         tmp.unlink(missing_ok=True)
@@ -234,7 +243,9 @@ class KarakeepClient:
         self._opener = urllib.request.build_opener(urllib.request.ProxyHandler({}), _SameOriginAuthRedirects())
 
     def get_json(self, path: str, params: dict[str, Any] | None = None) -> Any:
-        raw = self._get(path, params, "application/json", None)
+        raw = self._get(path, params, "application/json", MAX_JSON_BYTES)
+        if len(raw) > MAX_JSON_BYTES:
+            raise KarakeepError("other", f"Response larger than {MAX_JSON_BYTES} bytes", status=200)
         try:
             return json.loads(raw.decode("utf-8"))
         except (UnicodeDecodeError, json.JSONDecodeError):
@@ -247,7 +258,7 @@ class KarakeepClient:
             raise KarakeepError("other", f"Response larger than {max_bytes} bytes", status=200)
         return raw
 
-    def _get(self, path: str, params: dict[str, Any] | None, accept: str, max_bytes: int | None) -> bytes:
+    def _get(self, path: str, params: dict[str, Any] | None, accept: str, max_bytes: int) -> bytes:
         url = f"{self.base_url}/api/v1/{path.lstrip('/')}"
         if params:
             url += "?" + urllib.parse.urlencode({k: v for k, v in params.items() if v is not None})
@@ -256,12 +267,26 @@ class KarakeepClient:
             "Accept": accept,
             "User-Agent": USER_AGENT,
         })
+        deadline = time.monotonic() + self.timeout
         try:
             with self._opener.open(req, timeout=self.timeout) as resp:
-                return resp.read() if max_bytes is None else resp.read(max_bytes + 1)
+                limit = max_bytes + 1
+                chunks: list[bytes] = []
+                total = 0
+                while total < limit:
+                    if time.monotonic() > deadline:
+                        raise TimeoutError("timed out")
+                    chunk = resp.read(min(_READ_CHUNK, limit - total))
+                    if not chunk:
+                        break
+                    chunks.append(chunk)
+                    total += len(chunk)
+                return b"".join(chunks)
         except urllib.error.HTTPError as err:
             raise _classify_http_error(err) from None
-        except (urllib.error.URLError, TimeoutError, socket.timeout, OSError, ValueError) as err:
+        except ValueError:
+            raise KarakeepError("unreachable", "Invalid Karakeep URL or API key.") from None
+        except (urllib.error.URLError, http.client.HTTPException, TimeoutError, socket.timeout, OSError) as err:
             reason = getattr(err, "reason", err)
             raise KarakeepError("unreachable", f"Can't reach Karakeep: {reason}") from None
 
@@ -288,14 +313,35 @@ def _keeps_credentials(old_url: str, new_url: str) -> bool:
 
 
 class _SameOriginAuthRedirects(urllib.request.HTTPRedirectHandler):
-    """Follows http(s) redirects only, and drops the API Key whenever one leaves the
-    Instance's origin (e.g. ``/assets/{id}`` -> S3/R2): never send it to another host."""
+    """Follows http(s) redirects only, drops the API Key whenever one leaves the
+    Instance's origin (e.g. ``/assets/{id}`` -> S3/R2), and refuses unsafe targets
+    via ``app.net_guard`` (link-local/metadata always blocked; cross-origin hops
+    must be public)."""
+
+    max_redirections = 3
 
     def redirect_request(self, req, fp, code, msg, headers, newurl):
-        if urllib.parse.urlsplit(newurl).scheme.lower() not in _DEFAULT_PORTS:
+        try:
+            scheme = urllib.parse.urlsplit(newurl).scheme.lower()
+        except ValueError:
+            return None
+        if scheme not in _DEFAULT_PORTS:
             return None  # urllib then raises the 3xx as an HTTPError
+        same_origin = _keeps_credentials(req.full_url, newurl)
+        try:
+            from app.net_guard import BlockedURLError, assert_operator_url, assert_public_url
+
+            if same_origin:
+                assert_operator_url(newurl)
+            else:
+                assert_public_url(newurl)
+        except BlockedURLError:
+            return None
+        except ImportError:
+            if _is_forbidden_ip_literal(urllib.parse.urlsplit(newurl).hostname or ""):
+                return None
         new = super().redirect_request(req, fp, code, msg, headers, newurl)
-        if new is not None and not _keeps_credentials(req.full_url, new.full_url):
+        if new is not None and not same_origin:
             new.remove_header("Authorization")
         return new
 
@@ -334,31 +380,37 @@ def blueprint() -> Blueprint:
         form = _instance_form(key_required=True)
         if form is None:
             return redirect(url_for("karakeep_core_admin.index"))
-        items = _load()
-        items.append({"id": secrets.token_hex(6), **form})
-        _save(items)
+        with _STORAGE_LOCK:
+            items = _load()
+            items.append({"id": secrets.token_hex(6), **form})
+            _save(items)
         flash(f"Added Instance '{form['name']}'.", "ok")
         return redirect(url_for("karakeep_core_admin.index"))
 
     @bp.post("/instances/<instance_id>")
     def update(instance_id: str) -> Response:
-        items = _load()
-        item = _find(items, instance_id)
-        form = _instance_form(key_required=False)
-        if form is None:
-            return redirect(url_for("karakeep_core_admin.index"))
-        if not form["api_key"]:  # blank keeps the stored key, so the form never echoes it
-            del form["api_key"]
-        item.update(form)
-        _save(items)
+        with _STORAGE_LOCK:
+            items = _load()
+            item = _find(items, instance_id)
+            form = _instance_form(key_required=False)
+            if form is None:
+                return redirect(url_for("karakeep_core_admin.index"))
+            if not form["api_key"]:  # blank keeps the stored key, so the form never echoes it
+                if _origin(form["base_url"]) != _origin(str(item.get("base_url") or "")):
+                    flash("Re-enter the API Key when changing the Instance URL.", "warn")
+                    return redirect(url_for("karakeep_core_admin.index"))
+                del form["api_key"]
+            item.update(form)
+            _save(items)
         flash(f"Saved Instance '{form['name']}'.", "ok")
         return redirect(url_for("karakeep_core_admin.index"))
 
     @bp.post("/instances/<instance_id>/delete")
     def delete(instance_id: str) -> Response:
-        items = _load()
-        item = _find(items, instance_id)
-        _save([i for i in items if i is not item])
+        with _STORAGE_LOCK:
+            items = _load()
+            item = _find(items, instance_id)
+            _save([i for i in items if i is not item])
         flash(f"Removed Instance '{item.get('name') or instance_id}'.", "ok")
         return redirect(url_for("karakeep_core_admin.index"))
 
@@ -379,6 +431,17 @@ def blueprint() -> Blueprint:
     return bp
 
 
+def _is_forbidden_ip_literal(host: str) -> bool:
+    """True for link-local (cloud metadata), multicast or unspecified IP literals."""
+    try:
+        ip = ipaddress.ip_address(host.split("%", 1)[0])
+    except ValueError:
+        return False
+    if isinstance(ip, ipaddress.IPv6Address) and ip.ipv4_mapped is not None:
+        ip = ip.ipv4_mapped
+    return ip.is_link_local or ip.is_multicast or ip.is_unspecified
+
+
 def _instance_form(key_required: bool) -> dict[str, str] | None:
     """The posted Instance fields, base URL normalised; flashes and returns ``None`` if invalid."""
     name = (request.form.get("name") or "").strip()
@@ -388,8 +451,19 @@ def _instance_form(key_required: bool) -> dict[str, str] | None:
         flash("Name, base URL and API Key are all required." if key_required
               else "Name and base URL are required.", "warn")
         return None
-    parts = urllib.parse.urlsplit(base_url)
-    if parts.scheme.lower() not in ("http", "https") or not parts.hostname:
+    if api_key and any(ord(c) < 0x20 or ord(c) >= 0x7F for c in api_key):
+        flash("The API Key must contain printable ASCII characters only.", "warn")
+        return None
+    try:
+        parts = urllib.parse.urlsplit(base_url)
+        _ = parts.port
+    except ValueError:
+        flash("The base URL must start with http:// or https://, "
+              "e.g. http://192.168.1.20:3000 or https://cloud.karakeep.com.", "warn")
+        return None
+    if (parts.scheme.lower() not in ("http", "https") or not parts.hostname
+            or parts.username or parts.password or parts.query or parts.fragment
+            or _is_forbidden_ip_literal(parts.hostname)):
         flash("The base URL must start with http:// or https://, "
               "e.g. http://192.168.1.20:3000 or https://cloud.karakeep.com.", "warn")
         return None

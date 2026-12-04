@@ -192,7 +192,7 @@ python -m pytest -q
 python tools/validate_manifest.py
 ```
 
-Plugin code uses only the Python standard library (Pillow is optional, for favicons and thumbnails) and never reads environment variables.
+Plugin code uses only the Python standard library and Tesserae's host helpers (`flask`, `app.net_guard`; Pillow is optional, for favicons and thumbnails) and never reads environment variables.
 
 ## Licence
 

@@ -115,3 +115,28 @@ def test_a_redirect_to_a_non_http_scheme_is_refused(core, fake_karakeep):
     err = _error(core, fake_karakeep.base_url)
 
     assert err.kind in ("other", "unreachable")
+
+
+def test_a_redirect_to_cloud_metadata_is_refused(core, fake_karakeep):
+    fake_karakeep.route("/api/v1/bookmarks", status=302, text="",
+                        headers={"Location": "http://169.254.169.254/latest/meta-data/"})
+
+    err = _error(core, fake_karakeep.base_url)
+
+    assert err.kind in ("other", "unreachable")
+
+
+def test_oversized_json_response_is_rejected(core, fake_karakeep, monkeypatch):
+    monkeypatch.setattr(core, "MAX_JSON_BYTES", 1024)
+    fake_karakeep.route("/api/v1/bookmarks", raw=b'{"x":"' + b"a" * 2048 + b'"}', content_type="application/json")
+
+    err = _error(core, fake_karakeep.base_url)
+
+    assert err.kind == "other"
+
+
+def test_newline_in_api_key_never_leaks_key_in_error_message(core, fake_karakeep):
+    err = _error(core, fake_karakeep.base_url, key="secret\r\nvalue")
+
+    assert err.kind == "unreachable"
+    assert "secret" not in err.message and "value" not in err.message

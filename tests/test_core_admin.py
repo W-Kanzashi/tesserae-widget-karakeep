@@ -217,9 +217,37 @@ def test_base_url_is_normalised_on_add_and_edit(host, typed):
         assert _core(host).server_module.list_instances()[0]["base_url"] == "http://192.168.1.20:3000"
 
     host.client.post(f"/plugins/karakeep_core/instances/{iid}",
-                     data={"name": "Home", "base_url": typed.replace("192.168.1.20", "10.0.0.5"), "api_key": ""})
+                     data={"name": "Home", "base_url": typed.replace("192.168.1.20", "10.0.0.5"), "api_key": "good-key"})
     with host.app.app_context():
         assert _core(host).server_module.list_instances()[0]["base_url"] == "http://10.0.0.5:3000"
+
+
+def test_changing_instance_origin_requires_reentering_api_key(host):
+    iid = host.add_instance("Home", "http://192.168.1.20:3000", "s3cret")
+    r = host.client.post(f"/plugins/karakeep_core/instances/{iid}",
+                         data={"name": "Home", "base_url": "https://attacker.example", "api_key": ""},
+                         follow_redirects=True)
+    assert "Re-enter the API Key" in r.get_data(as_text=True)
+    with host.app.app_context():
+        assert _core(host).server_module.list_instances()[0]["base_url"] == "http://192.168.1.20:3000"
+
+
+@pytest.mark.parametrize("bad", ["http://h:abc", "http://169.254.169.254", "http://0.0.0.0:3000", "http://user:pass@h"])
+def test_base_url_rejects_bad_ports_metadata_and_userinfo(host, bad):
+    r = host.client.post("/plugins/karakeep_core/instances",
+                         data={"name": "Home", "base_url": bad, "api_key": "k"}, follow_redirects=True)
+    assert "http://" in r.get_data(as_text=True)
+    with host.app.app_context():
+        assert _core(host).server_module.list_instances() == []
+
+
+def test_api_key_rejects_control_characters(host):
+    r = host.client.post("/plugins/karakeep_core/instances",
+                         data={"name": "Home", "base_url": "http://192.168.1.20:3000", "api_key": "bad\r\nkey"},
+                         follow_redirects=True)
+    assert "printable ASCII" in r.get_data(as_text=True)
+    with host.app.app_context():
+        assert _core(host).server_module.list_instances() == []
 
 
 def test_normalised_base_url_keeps_a_subpath(host):

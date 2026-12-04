@@ -243,11 +243,22 @@ def _stub_net_guard(monkeypatch):
 
     opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))
 
+    def _check_url(url: str) -> None:
+        import ipaddress
+        parts = urllib.parse.urlsplit(url)
+        if parts.scheme not in ("http", "https") or not parts.hostname:
+            raise BlockedURLError("url must be http(s)")
+        try:
+            ip = ipaddress.ip_address(parts.hostname.split("%", 1)[0])
+        except ValueError:
+            return
+        if ip.is_link_local or ip.is_multicast or ip.is_unspecified:
+            raise BlockedURLError("host is link-local/metadata")
+
     def fetch_bytes(url: str, *, headers: dict[str, str] | None = None,
                     timeout: float = 8.0, max_bytes: int = 5 * 1024 * 1024,
                     allow_local: bool = False) -> tuple[bytes, str]:
-        if urllib.parse.urlsplit(url).scheme not in ("http", "https"):
-            raise BlockedURLError("url must be http(s)")
+        _check_url(url)
         req = urllib.request.Request(url, headers=dict(headers or {}))
         with opener.open(req, timeout=timeout) as resp:
             raw = resp.read(max_bytes + 1)
@@ -263,6 +274,8 @@ def _stub_net_guard(monkeypatch):
     guard_mod = ModuleType("app.net_guard")
     guard_mod.BlockedURLError = BlockedURLError  # type: ignore[attr-defined]
     guard_mod.fetch_bytes = fetch_bytes  # type: ignore[attr-defined]
+    guard_mod.assert_operator_url = _check_url  # type: ignore[attr-defined]
+    guard_mod.assert_public_url = _check_url  # type: ignore[attr-defined]
     monkeypatch.setitem(sys.modules, "app.net_guard", guard_mod)
     monkeypatch.setattr(app_mod, "net_guard", guard_mod, raising=False)
     return guard_mod

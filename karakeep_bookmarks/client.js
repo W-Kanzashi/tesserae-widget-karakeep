@@ -86,8 +86,9 @@ function demoTitles(t) {
   };
 }
 
-// Only inline images made by server.py are ever used as <img src> (never a remote URL).
-const inlineImage = (uri) => (typeof uri === "string" && uri.startsWith("data:image/") ? uri : "");
+// Only inline PNG/JPEG data URIs made by server.py are ever used as <img src> (never a remote URL).
+const _DATA_IMG_RE = /^data:image\/(?:png|jpeg);base64,[A-Za-z0-9+/=]+$/;
+const inlineImage = (uri) => (typeof uri === "string" && _DATA_IMG_RE.test(uri) ? uri : "");
 
 // "12" / "1,234" / "500+": the Count in the panel's locale (Intl). ``capped`` = paging stopped
 // early (500 cap or the fetch budget), so the number is a lower bound.
@@ -230,7 +231,7 @@ export default async function render(shadow, ctx) {
     : data.stale
       ? `<span class="w-title-meta" title="${esc(errorMessage({ error_code: data.stale.error_code, error: "" }, t))}">${esc(t("stale", "stale"))} · ${esc(staleAge(data.stale.age_s, locale))}</span>`
       : "";
-  const icon = SOURCE_ICONS[data.source] || "bookmarks-simple";
+  const icon = Object.hasOwn(SOURCE_ICONS, data.source) ? SOURCE_ICONS[data.source] : "bookmarks-simple";
 
   // Count (and always at xs, even if a List payload arrives): big number + the Source's name.
   if (data.display === "count" || size === "xs") {
@@ -264,7 +265,7 @@ export default async function render(shadow, ctx) {
     const summary = size === "lg" ? String(it.summary ?? "").trim() : ""; // full-panel cells only
     const icon = favicon
       ? `<img class="kk-favicon" src="${esc(favicon)}" alt="">`
-      : `<i class="ph-bold ph-${TYPE_ICONS[it.type] || "bookmark-simple"}" aria-hidden="true"></i>`;
+      : `<i class="ph-bold ph-${esc(Object.hasOwn(TYPE_ICONS, it.type) ? TYPE_ICONS[it.type] : "bookmark-simple")}" aria-hidden="true"></i>`;
     const lead = `
         <div class="list-lead">
           ${icon}

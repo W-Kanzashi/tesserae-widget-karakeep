@@ -404,13 +404,19 @@ def _write_cache(path: Path | None, data: dict) -> None:
 
 
 def _write_atomic(path: Path, data: bytes) -> None:
-    """Write via a unique temp file + ``os.replace``: concurrent renders and image
+    """Write via a unique temp file (0600) + ``os.replace``: concurrent renders and image
     workers never read half a file. Errors are swallowed: a read-only data dir only
     costs resilience, never the render."""
     tmp = path.with_name(f".{path.name}.{secrets.token_hex(4)}.tmp")
     try:
         path.parent.mkdir(parents=True, exist_ok=True)
-        tmp.write_bytes(data)
+        fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+        try:
+            with os.fdopen(fd, "wb") as fh:
+                fh.write(data)
+        except BaseException:
+            tmp.unlink(missing_ok=True)
+            raise
         os.replace(tmp, path)
     except OSError:
         try:
@@ -444,6 +450,11 @@ def _plan_tag(core, client, options: dict) -> dict:
     return _plan_collection(core, client, "tag", options.get("tag_id"))
 
 
+def _safe_id(value: str) -> bool:
+    """True when ``value`` is a safe single URL path segment (never ``.``, ``..``, or slashes)."""
+    return bool(value) and value not in (".", "..") and "/" not in value and "\\" not in value
+
+
 def _plan_collection(core, client, kind: str, wanted: Any) -> dict:
     """A List or Tag Source: look up its name (header), then list its Bookmarks.
 
@@ -451,9 +462,12 @@ def _plan_collection(core, client, kind: str, wanted: Any) -> dict:
     but an unknown Tag's bookmarks come back 200 + empty, so only ``/tags/{id}`` tells.
     """
     noun = kind.capitalize()
-    if not str(wanted or ""):
+    raw_id = str(wanted or "")
+    if not raw_id:
         return _error(f"{kind}_unset", f"Choose a {noun} in this cell's options.")
-    quoted = urllib.parse.quote(str(wanted), safe="")
+    if not _safe_id(raw_id):
+        return _error(f"{kind}_missing", f"This {noun} no longer exists. Pick another one in this cell's options.")
+    quoted = urllib.parse.quote(raw_id, safe="")
     try:
         found = client.get_json(f"/{kind}s/{quoted}")
     except core.KarakeepError as err:
@@ -571,12 +585,15 @@ EXTRAS_DEADLINE = 8.0  # s since fetch() started; Tesserae's page budget is 12 s
 IMAGE_TIMEOUT = 4.0
 IMAGE_MAX_BYTES = 1 * 1024 * 1024
 IMAGE_MAX_PIXELS = 16_000_000  # ~4000x4000; bounds decoded memory before convert()
+ALLOWED_IMAGE_FORMATS = ("JPEG", "PNG", "GIF", "WEBP", "ICO", "BMP")
 IMAGE_WORKERS = 4
+IMAGE_CACHE_MAX_FILES = 500
 THUMB_BOX = (192, 128)
 THUMB_QUALITY = 70
 FAVICON_BOX = (32, 32)
 CACHE_DIR = "images"
 REMOTE_USER_AGENT = "Mozilla/5.0 (compatible; Tesserae karakeep_bookmarks)"
+_IMAGE_POOL = ThreadPoolExecutor(max_workers=IMAGE_WORKERS)
 
 
 def _with_extras(rows: list[dict], bookmarks: list[dict], options: dict, ctx: dict,
@@ -635,18 +652,29 @@ def _run_image_jobs(jobs: list, fetch: _ImageFetch) -> None:
                 return uri
         return ""
 
-    pool = ThreadPoolExecutor(max_workers=IMAGE_WORKERS)
+    futures = {_IMAGE_POOL.submit(job, key, cands): (row, key) for row, key, cands in jobs}
+    done, pending = wait(futures, timeout=max(0.0, fetch.deadline - time.monotonic()))
+    for fut in pending:
+        fut.cancel()
+    for fut in done:
+        row, key = futures[fut]
+        try:
+            row[key] = fut.result()
+        except Exception:  # noqa: BLE001 - an extra never breaks the cell
+            row[key] = ""
+
+
+def _prune_image_cache(cache: Path) -> None:
+    """Keep the on-disk image cache bounded so long-running RSS feeds never fill disk."""
     try:
-        futures = {pool.submit(job, key, cands): (row, key) for row, key, cands in jobs}
-        done, _ = wait(futures, timeout=max(0.0, fetch.deadline - time.monotonic()))
-        for fut in done:
-            row, key = futures[fut]
-            try:
-                row[key] = fut.result()
-            except Exception:  # noqa: BLE001 - an extra never breaks the cell
-                row[key] = ""
-    finally:
-        pool.shutdown(wait=False, cancel_futures=True)
+        files = [p for p in cache.iterdir() if p.is_file() and not p.name.startswith(".")]
+        if len(files) <= IMAGE_CACHE_MAX_FILES:
+            return
+        files.sort(key=lambda p: p.stat().st_mtime)
+        for old in files[: len(files) - (IMAGE_CACHE_MAX_FILES * 4 // 5)]:
+            old.unlink(missing_ok=True)
+    except OSError:
+        pass
 
 
 def _image_data_uri(fetch: _ImageFetch, key: str, kind: str, ref: str) -> str:
@@ -670,12 +698,15 @@ def _image_data_uri(fetch: _ImageFetch, key: str, kind: str, ref: str) -> str:
         return ""
     if path is not None:
         _write_atomic(path, small)  # image workers may write the same file concurrently
+        _prune_image_cache(cache)
     return _data_uri(fmt, small)
 
 
 def _download_asset(fetch: _ImageFetch, asset_id: str, timeout: float) -> bytes | None:
     """A stored asset from the Instance itself: the only image request that carries the API Key
     (and only to the Instance's own origin: the core client drops it on a cross-origin redirect)."""
+    if not _safe_id(asset_id):
+        return None
     core = fetch.core
     quoted = urllib.parse.quote(asset_id, safe="")
     try:
@@ -708,12 +739,12 @@ def _shrink(raw: bytes, key: str) -> bytes | None:
     if image_mod is None:
         return None
     try:
-        with image_mod.open(io.BytesIO(raw)) as im:
+        with image_mod.open(io.BytesIO(raw), formats=ALLOWED_IMAGE_FORMATS) as im:
+            box = FAVICON_BOX if key == "favicon" else THUMB_BOX
+            im.draft("RGB", box)  # cheap JPEG pre-scale; no-op for other formats
             w, h = im.size
             if w <= 0 or h <= 0 or w * h > IMAGE_MAX_PIXELS:
                 return None
-            box = FAVICON_BOX if key == "favicon" else THUMB_BOX
-            im.draft("RGB", box)  # cheap JPEG pre-scale; no-op for other formats
             im = im.convert("RGBA" if key == "favicon" else "RGB")
             im.thumbnail(box)
             buf = io.BytesIO()
@@ -749,7 +780,12 @@ def _on(value: Any) -> bool:
 
 
 def _http_url(value: Any) -> bool:
-    return isinstance(value, str) and urllib.parse.urlsplit(value).scheme in ("http", "https")
+    if not isinstance(value, str):
+        return False
+    try:
+        return urllib.parse.urlsplit(value).scheme in ("http", "https")
+    except ValueError:
+        return False
 
 
 # --------------------------------------------------------------------------- demo

@@ -180,13 +180,27 @@ def test_thumbnail_omitted_when_neither_image_works(host, fake_karakeep, remote_
 
 
 def test_oversized_images_are_not_inlined(host, fake_karakeep, remote_site):
+    import os
     _serve_link(fake_karakeep, remote_site, banner=False)
-    remote_site.route("/og/zero-cost.png", raw=b"\0" * (1 * 1024 * 1024 + 1), content_type="image/png")
+    # Valid noisy PNG over 1 MiB (compresses poorly so raw PNG exceeds IMAGE_MAX_BYTES)
+    # vs a valid PNG under 1 MiB as control.
+    noisy = Image.frombytes("RGB", (700, 700), os.urandom(700 * 700 * 3))
+    buf = io.BytesIO()
+    noisy.save(buf, format="PNG")
+    big_png = buf.getvalue()
+    assert len(big_png) > 1 * 1024 * 1024
+    remote_site.route("/og/zero-cost.png", raw=big_png, content_type="image/png")
     host.add_instance("Home", fake_karakeep.base_url)
 
     out = host.fetch({"show_thumbnails": True})
-
     assert out["items"][0]["thumbnail"] == ""
+
+    # Control: valid PNG under 1 MiB is inlined.
+    small_png = _image("PNG", size=(400, 300))
+    assert len(small_png) < 1 * 1024 * 1024
+    remote_site.route("/og/zero-cost.png", raw=small_png, content_type="image/png")
+    out2 = host.fetch({"show_thumbnails": True})
+    assert out2["items"][0]["thumbnail"].startswith("data:image/jpeg;base64,")
 
 
 def test_remote_images_use_net_guard_and_treat_blocked_url_as_no_image(
@@ -227,6 +241,63 @@ def test_enormous_dimension_png_is_rejected_before_convert(host, fake_karakeep, 
 
     assert "error" not in out
     assert out["items"][0]["thumbnail"] == ""
+
+
+def test_large_jpeg_is_prescaled_by_draft_and_inlined(host, fake_karakeep, remote_site):
+    _serve_link(fake_karakeep, remote_site, banner=False)
+    # 6000x4000 = 24M pixels, but JPEG draft() pre-scales it well below 16M before convert().
+    large_jpg = _image("JPEG", size=(6000, 4000), color=(40, 90, 160))
+    assert len(large_jpg) < 1 * 1024 * 1024
+    remote_site.route("/og/zero-cost.png", raw=large_jpg, content_type="image/jpeg")
+    host.add_instance("Home", fake_karakeep.base_url)
+
+    out = host.fetch({"show_thumbnails": True})
+
+    assert "error" not in out
+    assert out["items"][0]["thumbnail"].startswith("data:image/jpeg;base64,")
+
+
+def test_eps_postscript_payload_is_rejected_by_format_allowlist(host, fake_karakeep, remote_site):
+    _serve_link(fake_karakeep, remote_site, banner=False)
+    eps = b"%!PS-Adobe-3.0 EPSF-3.0\n%%BoundingBox: 0 0 100 100\nshowpage\n"
+    remote_site.route("/og/zero-cost.png", raw=eps, content_type="image/png")
+    host.add_instance("Home", fake_karakeep.base_url)
+
+    out = host.fetch({"show_thumbnails": True})
+
+    assert "error" not in out
+    assert out["items"][0]["thumbnail"] == ""
+
+
+def test_malformed_image_url_does_not_break_the_cell(host, fake_karakeep):
+    bm = copy.deepcopy(fixture("GET_bookmarks_page1")["bookmarks"][0])
+    bm["content"]["favicon"] = "http://[bad"
+    bm["content"]["imageUrl"] = "http://[bad"
+    bm["content"].pop("imageAssetId", None)
+    fake_karakeep.route("/api/v1/bookmarks", {"bookmarks": [bm], "nextCursor": None})
+    host.add_instance("Home", fake_karakeep.base_url)
+
+    out = host.fetch({"show_favicon": True, "show_thumbnails": True})
+
+    assert "error" not in out
+    assert out["items"][0]["favicon"] == ""
+    assert out["items"][0]["thumbnail"] == ""
+
+
+def test_dotdot_asset_id_and_list_id_are_rejected(host, fake_karakeep):
+    bm = copy.deepcopy(fixture("GET_bookmarks_page1")["bookmarks"][0])
+    bm["content"]["imageAssetId"] = ".."
+    bm["content"].pop("imageUrl", None)
+    fake_karakeep.route("/api/v1/bookmarks", {"bookmarks": [bm], "nextCursor": None})
+    host.add_instance("Home", fake_karakeep.base_url)
+
+    out = host.fetch({"show_thumbnails": True})
+    assert "error" not in out
+    assert out["items"][0]["thumbnail"] == ""
+    assert not any(p.startswith("/api/v1/assets") for p in _paths(fake_karakeep))
+
+    out_list = host.fetch({"source": "list", "list_id": ".."})
+    assert out_list["error_code"] == "list_missing"
 
 
 @pytest.mark.parametrize("size", ["xs", "sm"])
