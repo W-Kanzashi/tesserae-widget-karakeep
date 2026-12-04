@@ -79,7 +79,7 @@ Each **Karakeep, Bookmarks** cell has these options. The first few are always vi
 | **Show thumbnails** | off | Medium and large cells show each link's preview image: the one Karakeep stored (needs `assets:read`), else the page's own. |
 | **Refresh** | With dashboard | How often Karakeep is asked; see [Refresh and stale data](#refresh-and-stale-data). |
 
-Favicons and thumbnails need Pillow on the Tesserae host; without it they are quietly left out and everything else works. A page's own preview image (when Karakeep stored none) is downloaded by Tesserae from that site directly; your API Key is never sent anywhere except your own Karakeep Instance.
+Favicons and thumbnails need Pillow on the Tesserae host; without it they are quietly left out and everything else works. A page's own preview image (when Karakeep stored none) is downloaded by Tesserae from that site directly; your API Key is never sent anywhere except your own Karakeep Instance. Because a bookmarked page chooses its own favicon and preview image addresses, those downloads go through Tesserae's network guard: addresses on the Tesserae host itself, your local network or a cloud metadata service are refused (also after a redirect) and the image is simply left out. Images stored by Karakeep still load from an Instance on your local network. Images over 1 MiB or 12 megapixels are left out; downscaled copies are cached in the widget's data folder under `images/`.
 
 The List, Tag and Feed dropdowns are filled from the selected Instance and only refresh after you **save and reopen** the cell (a Tesserae limitation), so after changing the Instance save first, then reopen.
 
@@ -130,6 +130,7 @@ v0.32.0 is the oldest release that has `GET /api/v1/feeds` (the Feed dropdown an
 ### Tesserae version notes
 
 - The widget's dropdowns follow the cell's selected Instance (List, Tag and Feed lists) from **Tesserae 0.514.0**, which passes the cell's saved options to dropdown providers. On an older Tesserae they always list the first Instance's data, so use Tesserae 0.514.0 or newer if you have more than one Instance.
+- Favicons and a page's own preview image are only downloaded through Tesserae's network guard (`app.net_guard.fetch_bytes`, in Tesserae since 0.172.0). On an older Tesserae they are left out rather than fetched unguarded; thumbnails stored by Karakeep still work.
 
 ## Troubleshooting
 

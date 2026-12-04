@@ -2,7 +2,8 @@
 
 Thumbnails prefer the stored banner (Karakeep asset, fetched with the API Key), fall
 back to the page's remote preview image (no API Key sent there) and are omitted when
-neither works or when Pillow is unavailable.
+neither works or when Pillow is unavailable. Remote images (the page chose their URLs)
+are only fetched through the host's SSRF guard, ``app.net_guard`` (conftest's stand-in).
 """
 from __future__ import annotations
 
@@ -10,6 +11,7 @@ import base64
 import copy
 import io
 import json
+import os
 import sys
 import time
 from pathlib import Path
@@ -180,13 +182,103 @@ def test_thumbnail_omitted_when_neither_image_works(host, fake_karakeep, remote_
 
 
 def test_oversized_images_are_not_inlined(host, fake_karakeep, remote_site):
+    noise = io.BytesIO()  # a valid 800x600 PNG that doesn't compress: ~1.4 MiB, over the 1 MiB cap
+    Image.frombytes("RGB", (800, 600), os.urandom(800 * 600 * 3)).save(noise, format="PNG")
+    assert len(noise.getvalue()) > 1024 * 1024
+    _serve_link(fake_karakeep, remote_site)
+    fake_karakeep.route(BANNER_PATH, raw=noise.getvalue(), content_type="image/png")
+    remote_site.route("/og/zero-cost.png", raw=noise.getvalue(), content_type="image/png")
+    remote_site.route("/favicon.ico", raw=noise.getvalue(), content_type="image/png")
+    host.add_instance("Home", fake_karakeep.base_url)
+
+    out = host.fetch({"show_thumbnails": True, "show_favicon": True})
+
+    assert out["items"][0]["thumbnail"] == "" and out["items"][0]["favicon"] == ""
+
+
+def test_images_with_huge_dimensions_are_not_decoded(host, fake_karakeep, remote_site):
+    bomb = io.BytesIO()  # 25 megapixels in a few kB: tiny to download, ~100 MB once decoded
+    Image.new("1", (5000, 5000)).save(bomb, format="PNG")
+    assert len(bomb.getvalue()) < 64 * 1024
+    _serve_link(fake_karakeep, remote_site)
+    fake_karakeep.route(BANNER_PATH, raw=bomb.getvalue(), content_type="image/png")
+    remote_site.route("/og/zero-cost.png", raw=bomb.getvalue(), content_type="image/png")
+    remote_site.route("/favicon.ico", raw=bomb.getvalue(), content_type="image/png")
+    host.add_instance("Home", fake_karakeep.base_url)
+
+    out = host.fetch({"show_thumbnails": True, "show_favicon": True})
+
+    assert "error" not in out
+    assert out["items"][0]["thumbnail"] == "" and out["items"][0]["favicon"] == ""
+    assert BANNER_PATH in _paths(fake_karakeep) and len(remote_site.requests) == 2  # fetched, then refused
+
+
+# --------------------------------------------------------------------------- SSRF guard
+# A bookmarked page picks its own favicon / preview image URLs, so they may point
+# at the Tesserae host itself, the local network or a cloud metadata endpoint.
+
+def test_remote_image_urls_on_a_private_address_are_never_requested(host, fake_karakeep, remote_site, net_guard):
     _serve_link(fake_karakeep, remote_site, banner=False)
-    remote_site.route("/og/zero-cost.png", raw=b"\0" * (6 * 1024 * 1024), content_type="image/png")
+    remote_site.route("/og/zero-cost.png", raw=_image(), content_type="image/png")
+    remote_site.route("/favicon.ico", raw=_image("ICO", (32, 32)), content_type="image/x-icon")
+    net_guard.private.add(remote_site.base_url)
+    host.add_instance("Home", fake_karakeep.base_url)
+
+    out = host.fetch({"show_thumbnails": True, "show_favicon": True})
+
+    assert "error" not in out
+    assert out["items"][0]["thumbnail"] == "" and out["items"][0]["favicon"] == ""
+    assert remote_site.requests == []
+
+
+def test_a_remote_image_redirecting_to_a_private_address_is_not_followed(host, fake_karakeep, remote_site, net_guard):
+    _serve_link(fake_karakeep, remote_site, banner=False)
+    fake_karakeep.api_key = None  # a LAN service that needs no credentials
+    fake_karakeep.route("/internal/secret.png", raw=_image(), content_type="image/png")
+    remote_site.route("/og/zero-cost.png", status=302, text="",
+                      headers={"Location": f"{fake_karakeep.base_url}/internal/secret.png"})
+    net_guard.private.add(fake_karakeep.base_url)
     host.add_instance("Home", fake_karakeep.base_url)
 
     out = host.fetch({"show_thumbnails": True})
 
     assert out["items"][0]["thumbnail"] == ""
+    assert _paths(remote_site) == ["/og/zero-cost.png"]
+    assert "/internal/secret.png" not in _paths(fake_karakeep)
+
+
+def test_the_stored_banner_is_still_fetched_from_an_instance_on_a_private_address(
+        host, fake_karakeep, remote_site, net_guard):
+    _serve_link(fake_karakeep, remote_site)
+    fake_karakeep.route(BANNER_PATH, raw=_image("PNG", color=(0, 0, 255)), content_type="image/png")
+    net_guard.private.update({fake_karakeep.base_url, remote_site.base_url})
+    host.add_instance("Home", fake_karakeep.base_url)
+
+    out = host.fetch({"show_thumbnails": True})
+
+    assert out["items"][0]["thumbnail"].startswith("data:image/jpeg;base64,")
+    assert remote_site.requests == []
+
+
+@pytest.mark.parametrize("old_host", ["no app.net_guard", "net_guard without fetch_bytes"])
+def test_on_a_host_without_the_guard_remote_images_are_omitted_not_fetched(
+        host, fake_karakeep, remote_site, monkeypatch, net_guard, old_host):
+    _serve_link(fake_karakeep, remote_site, banner=False)
+    remote_site.route("/og/zero-cost.png", raw=_image(), content_type="image/png")
+    remote_site.route("/favicon.ico", raw=_image("ICO", (32, 32)), content_type="image/x-icon")
+    if old_host == "no app.net_guard":
+        monkeypatch.setitem(sys.modules, "app", None)
+    else:
+        monkeypatch.setattr(net_guard, "fetch_bytes", None)
+    host.add_instance("Home", fake_karakeep.base_url)
+
+    out = host.fetch({"show_thumbnails": True, "show_favicon": True, "show_tags": True})
+
+    assert "error" not in out
+    (item,) = out["items"]
+    assert item["thumbnail"] == "" and item["favicon"] == ""
+    assert item["tags"] == ["rust", "programming", "performance"]
+    assert remote_site.requests == []
 
 
 @pytest.mark.parametrize("size", ["xs", "sm"])
