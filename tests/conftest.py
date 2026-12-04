@@ -18,9 +18,10 @@ import sys
 import threading
 import time
 import urllib.parse
+import urllib.request
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
-from types import SimpleNamespace
+from types import ModuleType, SimpleNamespace
 from typing import Any
 
 import pytest
@@ -228,3 +229,40 @@ def _no_proxy(monkeypatch):
     for var in ("http_proxy", "https_proxy", "HTTP_PROXY", "HTTPS_PROXY", "all_proxy", "ALL_PROXY"):
         monkeypatch.delenv(var, raising=False)
     monkeypatch.setenv("NO_PROXY", "*")
+
+
+@pytest.fixture(autouse=True)
+def _stub_net_guard(monkeypatch):
+    """Provide Tesserae's ``app.net_guard`` surface when running offline without the host.
+
+    Allows loopback so tests can hit ``remote_site``; tests covering SSRF refusal
+    monkeypatch ``app.net_guard.fetch_bytes`` to raise ``BlockedURLError``.
+    """
+    class BlockedURLError(ValueError):
+        pass
+
+    opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))
+
+    def fetch_bytes(url: str, *, headers: dict[str, str] | None = None,
+                    timeout: float = 8.0, max_bytes: int = 5 * 1024 * 1024,
+                    allow_local: bool = False) -> tuple[bytes, str]:
+        if urllib.parse.urlsplit(url).scheme not in ("http", "https"):
+            raise BlockedURLError("url must be http(s)")
+        req = urllib.request.Request(url, headers=dict(headers or {}))
+        with opener.open(req, timeout=timeout) as resp:
+            raw = resp.read(max_bytes + 1)
+            ctype = str(resp.headers.get("Content-Type", "")).split(";", 1)[0].strip().lower()
+        if len(raw) > max_bytes:
+            raise ValueError(f"response exceeds {max_bytes} byte cap")
+        return raw, ctype
+
+    app_mod = sys.modules.get("app")
+    if app_mod is None:
+        app_mod = ModuleType("app")
+        monkeypatch.setitem(sys.modules, "app", app_mod)
+    guard_mod = ModuleType("app.net_guard")
+    guard_mod.BlockedURLError = BlockedURLError  # type: ignore[attr-defined]
+    guard_mod.fetch_bytes = fetch_bytes  # type: ignore[attr-defined]
+    monkeypatch.setitem(sys.modules, "app.net_guard", guard_mod)
+    monkeypatch.setattr(app_mod, "net_guard", guard_mod, raising=False)
+    return guard_mod

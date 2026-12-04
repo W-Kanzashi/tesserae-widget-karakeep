@@ -181,11 +181,51 @@ def test_thumbnail_omitted_when_neither_image_works(host, fake_karakeep, remote_
 
 def test_oversized_images_are_not_inlined(host, fake_karakeep, remote_site):
     _serve_link(fake_karakeep, remote_site, banner=False)
-    remote_site.route("/og/zero-cost.png", raw=b"\0" * (6 * 1024 * 1024), content_type="image/png")
+    remote_site.route("/og/zero-cost.png", raw=b"\0" * (1 * 1024 * 1024 + 1), content_type="image/png")
     host.add_instance("Home", fake_karakeep.base_url)
 
     out = host.fetch({"show_thumbnails": True})
 
+    assert out["items"][0]["thumbnail"] == ""
+
+
+def test_remote_images_use_net_guard_and_treat_blocked_url_as_no_image(
+        host, fake_karakeep, remote_site, monkeypatch):
+    import app.net_guard as net_guard
+
+    _serve_link(fake_karakeep, remote_site, banner=False)
+    seen: list[dict] = []
+
+    def fake_fetch_bytes(url, *, headers=None, timeout=None, max_bytes=None, allow_local=False):
+        seen.append({"url": url, "headers": headers, "timeout": timeout,
+                     "max_bytes": max_bytes, "allow_local": allow_local})
+        raise net_guard.BlockedURLError("host is loopback")
+
+    monkeypatch.setattr(net_guard, "fetch_bytes", fake_fetch_bytes)
+    host.add_instance("Home", fake_karakeep.base_url)
+
+    out = host.fetch({"show_thumbnails": True, "show_favicon": True})
+
+    assert "error" not in out
+    assert out["items"][0]["thumbnail"] == ""
+    assert out["items"][0]["favicon"] == ""
+    assert len(seen) == 2
+    assert all(call["max_bytes"] == 1 * 1024 * 1024 for call in seen)
+    assert all(call["allow_local"] is False for call in seen)
+    assert remote_site.requests == []
+
+
+def test_enormous_dimension_png_is_rejected_before_convert(host, fake_karakeep, remote_site):
+    _serve_link(fake_karakeep, remote_site, banner=False)
+    # 5000x5000 = 25M pixels (> 16M cap), compresses to ~60 KiB as a flat PNG.
+    huge_png = _image("PNG", size=(5000, 5000), color=(0, 128, 0))
+    assert len(huge_png) < 1 * 1024 * 1024
+    remote_site.route("/og/zero-cost.png", raw=huge_png, content_type="image/png")
+    host.add_instance("Home", fake_karakeep.base_url)
+
+    out = host.fetch({"show_thumbnails": True})
+
+    assert "error" not in out
     assert out["items"][0]["thumbnail"] == ""
 
 

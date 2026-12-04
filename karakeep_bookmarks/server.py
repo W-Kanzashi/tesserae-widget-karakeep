@@ -53,9 +53,7 @@ import json
 import os
 import secrets
 import time
-import urllib.error
 import urllib.parse
-import urllib.request
 from concurrent.futures import ThreadPoolExecutor, wait
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
@@ -571,7 +569,8 @@ def _domain(url: str) -> str:
 
 EXTRAS_DEADLINE = 8.0  # s since fetch() started; Tesserae's page budget is 12 s
 IMAGE_TIMEOUT = 4.0
-IMAGE_MAX_BYTES = 5 * 1024 * 1024
+IMAGE_MAX_BYTES = 1 * 1024 * 1024
+IMAGE_MAX_PIXELS = 16_000_000  # ~4000x4000; bounds decoded memory before convert()
 IMAGE_WORKERS = 4
 THUMB_BOX = (192, 128)
 THUMB_QUALITY = 70
@@ -685,23 +684,22 @@ def _download_asset(fetch: _ImageFetch, asset_id: str, timeout: float) -> bytes 
         return None
 
 
-class _HttpOnlyRedirects(urllib.request.HTTPRedirectHandler):
-    def redirect_request(self, req, fp, code, msg, headers, newurl):
-        return super().redirect_request(req, fp, code, msg, headers, newurl) if _http_url(newurl) else None
-
-
-_REMOTE_OPENER = urllib.request.build_opener(urllib.request.ProxyHandler({}), _HttpOnlyRedirects())
-
-
 def _download_remote(url: str, timeout: float) -> bytes | None:
-    """A third-party image (og:image, favicon): no credentials, http(s) only, size-capped."""
-    req = urllib.request.Request(url, headers={"Accept": "image/*", "User-Agent": REMOTE_USER_AGENT})
+    """A third-party image (og:image, favicon): no credentials, SSRF-guarded, size-capped."""
+    from app.net_guard import BlockedURLError, fetch_bytes
+
     try:
-        with _REMOTE_OPENER.open(req, timeout=timeout) as resp:
-            raw = resp.read(IMAGE_MAX_BYTES + 1)
-    except Exception:  # noqa: BLE001 - HTTP errors, timeouts, TLS, bad URLs: just no image
+        raw, _ = fetch_bytes(
+            url,
+            headers={"Accept": "image/*", "User-Agent": REMOTE_USER_AGENT},
+            timeout=timeout,
+            max_bytes=IMAGE_MAX_BYTES,
+        )
+    except BlockedURLError:
         return None
-    return raw if len(raw) <= IMAGE_MAX_BYTES else None
+    except Exception:  # noqa: BLE001 - HTTP errors, timeouts, TLS, oversized, bad URLs: just no image
+        return None
+    return raw
 
 
 def _shrink(raw: bytes, key: str) -> bytes | None:
@@ -711,6 +709,9 @@ def _shrink(raw: bytes, key: str) -> bytes | None:
         return None
     try:
         with image_mod.open(io.BytesIO(raw)) as im:
+            w, h = im.size
+            if w <= 0 or h <= 0 or w * h > IMAGE_MAX_PIXELS:
+                return None
             box = FAVICON_BOX if key == "favicon" else THUMB_BOX
             im.draft("RGB", box)  # cheap JPEG pre-scale; no-op for other formats
             im = im.convert("RGBA" if key == "favicon" else "RGB")
