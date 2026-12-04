@@ -7,6 +7,8 @@
 - ``fake_karakeep``: a stdlib HTTP server on 127.0.0.1 that impersonates
   Karakeep's ``/api/v1`` by serving JSON fixtures from ``tests/fixtures`` and
   recording every request it receives.
+- ``net_guard``: a stand-in for the host's ``app.net_guard`` (the SSRF guard that
+  third-party image downloads go through), installed for every test.
 
 See tests/README.md for how to write Seam 1 / Seam 2 tests with these.
 """
@@ -17,7 +19,9 @@ import json
 import sys
 import threading
 import time
+import types
 import urllib.parse
+import urllib.request
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from types import SimpleNamespace
@@ -206,6 +210,58 @@ def remote_site():
     yield srv
     srv.shutdown()
     srv.server_close()
+
+
+class BlockedURLError(ValueError):
+    """Same name and base class as ``app.net_guard.BlockedURLError``."""
+
+
+class FakeNetGuard(types.ModuleType):
+    """Stands in for Tesserae's ``app.net_guard``: ``fetch_bytes`` with the host's
+    signature and errors. Everything in the tests lives on 127.0.0.1, which the real
+    guard refuses, so here the off-limits addresses are the origins a test adds to
+    ``private`` (e.g. ``fake_karakeep.base_url``); they are refused on the first
+    request and on every redirect hop, before anything is sent."""
+
+    BlockedURLError = BlockedURLError
+
+    def __init__(self) -> None:
+        super().__init__("app.net_guard")
+        self.private: set[str] = set()
+
+    def _check(self, url: str) -> None:
+        parts = urllib.parse.urlsplit(url)
+        if parts.scheme not in ("http", "https") or f"{parts.scheme}://{parts.netloc}" in self.private:
+            raise BlockedURLError("host is loopback/private")
+
+    def fetch_bytes(self, url: str, *, headers: dict[str, str] | None = None, timeout: float = 8.0,
+                    max_bytes: int = 5 * 1024 * 1024, allow_local: bool = False) -> tuple[bytes, str]:
+        guard = self
+
+        class Redirects(urllib.request.HTTPRedirectHandler):
+            def redirect_request(self, req, fp, code, msg, hdrs, newurl):
+                guard._check(newurl)
+                return super().redirect_request(req, fp, code, msg, hdrs, newurl)
+
+        self._check(url)
+        opener = urllib.request.build_opener(urllib.request.ProxyHandler({}), Redirects())
+        with opener.open(urllib.request.Request(url, headers=headers or {}), timeout=timeout) as resp:
+            raw = resp.read(max_bytes + 1)
+            ctype = str(resp.headers.get("Content-Type", "")).split(";", 1)[0].strip().lower()
+        if len(raw) > max_bytes:
+            raise ValueError(f"response exceeds {max_bytes} byte cap")
+        return raw, ctype
+
+
+@pytest.fixture(autouse=True)
+def net_guard(monkeypatch):
+    """The host's SSRF guard as plugins import it (``from app import net_guard``)."""
+    guard = FakeNetGuard()
+    package = types.ModuleType("app")
+    package.net_guard = guard
+    monkeypatch.setitem(sys.modules, "app", package)
+    monkeypatch.setitem(sys.modules, "app.net_guard", guard)
+    return guard
 
 
 @pytest.fixture

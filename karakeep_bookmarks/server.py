@@ -53,9 +53,7 @@ import json
 import os
 import secrets
 import time
-import urllib.error
 import urllib.parse
-import urllib.request
 from concurrent.futures import ThreadPoolExecutor, wait
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
@@ -565,13 +563,16 @@ def _domain(url: str) -> str:
 # are downscaled with Pillow and inlined as data: URIs (the panel may be offline
 # and the payload is embedded in the page); without Pillow they are omitted and
 # never fetched. Thumbnails: the stored banner asset (Karakeep, with the API
-# Key) -> the page's remote preview image (any host, never with the API Key) ->
-# none. Every fetch is bounded: <= MAX_TIMEOUT per request, the whole render
-# within EXTRAS_DEADLINE of fetch() starting, IMAGE_MAX_BYTES per download.
+# Key) -> the page's remote preview image (any public host, never with the API
+# Key) -> none. Remote image URLs come from the bookmarked page, so they only go
+# through Tesserae's SSRF guard (see ``_download_remote``). Every fetch is
+# bounded: <= IMAGE_TIMEOUT per request, the whole render within EXTRAS_DEADLINE
+# of fetch() starting, IMAGE_MAX_BYTES per download, IMAGE_MAX_PIXELS per decode.
 
 EXTRAS_DEADLINE = 8.0  # s since fetch() started; Tesserae's page budget is 12 s
 IMAGE_TIMEOUT = 4.0
-IMAGE_MAX_BYTES = 5 * 1024 * 1024
+IMAGE_MAX_BYTES = 1024 * 1024
+IMAGE_MAX_PIXELS = 12_000_000  # decoded size is w*h*4 bytes whatever the file size
 IMAGE_WORKERS = 4
 THUMB_BOX = (192, 128)
 THUMB_QUALITY = 70
@@ -685,23 +686,32 @@ def _download_asset(fetch: _ImageFetch, asset_id: str, timeout: float) -> bytes 
         return None
 
 
-class _HttpOnlyRedirects(urllib.request.HTTPRedirectHandler):
-    def redirect_request(self, req, fp, code, msg, headers, newurl):
-        return super().redirect_request(req, fp, code, msg, headers, newurl) if _http_url(newurl) else None
-
-
-_REMOTE_OPENER = urllib.request.build_opener(urllib.request.ProxyHandler({}), _HttpOnlyRedirects())
+def _net_guard():
+    """Tesserae's SSRF guard (``app.net_guard``), or None on a host too old to have
+    its ``fetch_bytes`` (remote images are then omitted, never fetched unguarded)."""
+    try:
+        from app import net_guard
+    except ImportError:
+        return None
+    return net_guard if callable(getattr(net_guard, "fetch_bytes", None)) else None
 
 
 def _download_remote(url: str, timeout: float) -> bytes | None:
-    """A third-party image (og:image, favicon): no credentials, http(s) only, size-capped."""
-    req = urllib.request.Request(url, headers={"Accept": "image/*", "User-Agent": REMOTE_USER_AGENT})
-    try:
-        with _REMOTE_OPENER.open(req, timeout=timeout) as resp:
-            raw = resp.read(IMAGE_MAX_BYTES + 1)
-    except Exception:  # noqa: BLE001 - HTTP errors, timeouts, TLS, bad URLs: just no image
+    """A third-party image (og:image, favicon): no credentials, http(s) only, size-capped.
+
+    The URL is whatever the bookmarked page declared, so it is fetched only through
+    ``app.net_guard``: loopback, private and link-local (cloud metadata) addresses
+    are refused, on the first request and on every redirect hop.
+    """
+    guard = _net_guard()
+    if guard is None:
         return None
-    return raw if len(raw) <= IMAGE_MAX_BYTES else None
+    try:
+        raw, _ = guard.fetch_bytes(url, headers={"Accept": "image/*", "User-Agent": REMOTE_USER_AGENT},
+                                   timeout=timeout, max_bytes=IMAGE_MAX_BYTES)
+    except Exception:  # noqa: BLE001 - blocked URL, too large, HTTP errors, timeouts, TLS: just no image
+        return None
+    return raw
 
 
 def _shrink(raw: bytes, key: str) -> bytes | None:
@@ -713,6 +723,8 @@ def _shrink(raw: bytes, key: str) -> bytes | None:
         with image_mod.open(io.BytesIO(raw)) as im:
             box = FAVICON_BOX if key == "favicon" else THUMB_BOX
             im.draft("RGB", box)  # cheap JPEG pre-scale; no-op for other formats
+            if im.width * im.height > IMAGE_MAX_PIXELS:  # a small file can declare huge dimensions
+                return None
             im = im.convert("RGBA" if key == "favicon" else "RGB")
             im.thumbnail(box)
             buf = io.BytesIO()

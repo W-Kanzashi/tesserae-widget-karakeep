@@ -21,6 +21,8 @@ helpers (`_row`, `_load`, …), so refactors don't break them.
 | `host.registry.plugins.pop("karakeep_core")` | Simulates the core being missing/disabled. |
 | `fake_karakeep` | A stdlib HTTP server on `127.0.0.1` impersonating one Karakeep Instance. `.base_url`; only `Authorization: Bearer good-key` passes (else 401 `Unauthorized`, text/plain like real Karakeep); unknown paths → 404. By default `/api/v1/bookmarks` serves `fixtures/GET_bookmarks_page1.json`. |
 | `fake_karakeep.route(path, body=None, *, fixture_name=None, status=200, text=None, delay=0.0, query=None)` | Serve a path (no query string): a JSON `body`, a fixture by name, or a plain-text error `text`; `delay` seconds for timeout tests. `query={"cursor": "2"}` serves it only to requests carrying those parameters (later pages). |
+| `remote_site` | A second such server with no auth: some third-party web host (a page's favicon / `og:image` server). |
+| `net_guard` | Installed for every test: a stand-in for the host's `app.net_guard` (`fetch_bytes`, `BlockedURLError`), which third-party image downloads go through. Everything here is on `127.0.0.1`, which the real guard refuses, so the off-limits origins are the ones a test adds: `net_guard.private.add(remote_site.base_url)`. |
 | `fake_karakeep.requests` | Every request received: `{"method", "path", "query" (dict), "raw_path", "auth", "user_agent"}`. |
 | `fixture(name)` | Parsed JSON from `fixtures/` (realistic v0.35 responses; every Bookmark Type, lists, tags, feeds, search, pagination). |
 
