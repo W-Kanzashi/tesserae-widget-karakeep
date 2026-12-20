@@ -15,14 +15,18 @@ Payload (list):
                      Favourites and All feeds>",
      "title": "<Title option, stripped; empty = header from the Source>",
      "instance": "<Instance name>",
+     "excerpt_lines"?: 1 | 2 | 3,
      "items": [{"id", "title", "domain", "type", "created_at",
-                "tags"?, "summary"?, "favicon"?, "thumbnail"?}]}
+                "tags"?, "summary"?, "excerpt"?, "favicon"?, "thumbnail"?}]}
     ``type`` is the Bookmark Type: "link" | "note" | "image" | "pdf" | "unknown";
     ``domain`` is the link's host (empty for other types); ``created_at`` is ISO.
     Row extras (see ``_with_extras``) are present only when their toggle is on:
     ``tags`` (names, human first), ``summary`` (AI summary, "" if none),
-    ``favicon`` / ``thumbnail`` (``data:`` URI, "" if unavailable); ``thumbnail``
-    only for md/lg cells.
+    ``excerpt`` (the Bookmark's own first 1–3 lines, "" if none; also sets
+    ``excerpt_lines`` at the top level), ``favicon`` / ``thumbnail`` (``data:``
+    URI, "" if unavailable); ``thumbnail`` only for md/lg cells. ``excerpt``
+    needs Karakeep's ``includeContent=true`` on the listing request; it prefers
+    extracted page text, then the description / note / asset text.
 Payload (count; Display "count", and always in xs cells, see ``_display``):
     the list payload's header keys with ``"display": "count"`` and, instead of
     ``items``, ``"count": <matches found>, "capped": <bool>``. Karakeep has no
@@ -55,6 +59,7 @@ import secrets
 import time
 import urllib.parse
 from concurrent.futures import ThreadPoolExecutor, wait
+from html.parser import HTMLParser
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any
@@ -118,6 +123,7 @@ def _fetch_bookmarks(core, instance: dict, options: dict, ctx: dict, started: fl
     filters = Filters.from_options(options)
     display = _display(options, ctx)
     limit = COUNT_CAP if display == "count" else _max_items(options.get("max_items"))
+    lines = _content_lines(options) if display == "list" else 0
     deadline = started + FETCH_BUDGET_S
     client = core.client_for(instance, timeout=REQUEST_TIMEOUT_S)
     try:
@@ -126,7 +132,7 @@ def _fetch_bookmarks(core, instance: dict, options: dict, ctx: dict, started: fl
             return plan
         try:
             bookmarks, more = fetch_filtered(client, filters.push_into(plan), filters, limit,
-                                             deadline=deadline)
+                                             deadline=deadline, include_content=lines > 0)
         except core.KarakeepError as err:
             # Karakeep without Meilisearch fails every search with a (masked) 500.
             if plan.get("paged") and err.status == 500:
@@ -146,8 +152,11 @@ def _fetch_bookmarks(core, instance: dict, options: dict, ctx: dict, started: fl
     if display == "count":
         # ``more``: the cap or the fetch budget stopped paging, so this is a lower bound.
         return {**payload, "count": len(bookmarks), "capped": more}
+    if lines:
+        payload["excerpt_lines"] = lines
     return {**payload,
-            "items": _with_extras([_row(b) for b in bookmarks], bookmarks, options, ctx, core, instance, started)}
+            "items": _with_extras([_row(b) for b in bookmarks], bookmarks, options, ctx, core, instance, started,
+                                  lines=lines)}
 
 
 def _display(options: dict, ctx: dict) -> str:
@@ -155,6 +164,16 @@ def _display(options: dict, ctx: dict) -> str:
     if _size_name(ctx) == "xs":
         return "count"
     return "count" if str(options.get("display") or "").strip().lower() == "count" else "list"
+
+
+def _content_lines(options: dict) -> int:
+    """The Show first lines option: 0 (off) or 1..3 lines of the Bookmark's own text."""
+    value = str(options.get("show_content") or "").strip().lower()
+    if value.isdigit():
+        n = int(value)
+        if 1 <= n <= EXCERPT_LINES_MAX:
+            return n
+    return 0
 
 
 def _max_items(value: Any) -> int:
@@ -279,14 +298,16 @@ MAX_PAGES = 5  # ≤500 Bookmarks scanned per fetch
 
 
 def fetch_filtered(client, plan: dict, filters: Filters, limit: int, *,
-                   max_pages: int = MAX_PAGES, deadline: float | None = None) -> tuple[list[dict[str, Any]], bool]:
+                   max_pages: int = MAX_PAGES, deadline: float | None = None,
+                   include_content: bool = False) -> tuple[list[dict[str, Any]], bool]:
     """Up to ``limit`` Bookmarks of ``plan`` that pass ``filters``, newest first.
 
     Follows the plan's cursor (List/Tag/All: opaque; search: numeric offset) and
     over-fetches pages while local filtering leaves fewer than ``limit`` rows,
     stopping at ``max_pages`` or when another ≤4 s request would pass
     ``deadline`` (``time.monotonic()``). Rows are de-duplicated by id (search
-    offsets can shift between requests).
+    offsets can shift between requests). ``include_content`` asks Karakeep for
+    each Bookmark's full text (``htmlContent`` etc.) instead of metadata only.
 
     Returns ``(rows, more)``: ``more`` is True when the Source may hold further
     matching Bookmarks beyond ``rows`` (limit reached with a page left, or a
@@ -299,7 +320,8 @@ def fetch_filtered(client, plan: dict, filters: Filters, limit: int, *,
     per_page = PAGE_SIZE if lossy else min(PAGE_SIZE, limit)
     if not lossy and not plan.get("paged"):
         max_pages = -(-limit // per_page)  # every row Karakeep sends is kept
-    params = {**plan.get("params", {}), **BASE_PARAMS, "limit": per_page}
+    params = {**plan.get("params", {}), **BASE_PARAMS,
+              "includeContent": "true" if include_content else "false", "limit": per_page}
     seen: set[str] = set()
     rows: list[dict[str, Any]] = []
     cursor: Any = None
@@ -571,6 +593,98 @@ def _domain(url: str) -> str:
     return netloc[4:] if netloc.startswith("www.") else netloc
 
 
+# --------------------------------------------------------------------------- first lines
+# The Show first lines option displays the Bookmark's own text, never its AI
+# summary. Karakeep's link ``htmlContent`` (only sent with includeContent=true)
+# is rendered HTML, so strip it to plain text; Notes and assets already carry
+# text. The first 3 non-empty lines (up to EXCERPT_MAX_CHARS) are enough for a
+# 1–3 line cell, and keep the cached payload small.
+
+EXCERPT_LINES_MAX = 3
+EXCERPT_MAX_CHARS = 600
+_HTML_SKIP = frozenset({"head", "script", "style", "noscript", "template", "svg"})
+_HTML_BREAK = frozenset({
+    "address", "article", "aside", "blockquote", "dd", "div", "dl", "dt", "figcaption",
+    "figure", "footer", "h1", "h2", "h3", "h4", "h5", "h6", "header", "hr", "li", "main",
+    "nav", "ol", "p", "pre", "section", "table", "td", "th", "tr", "ul", "br",
+})
+
+
+class _HTMLText(HTMLParser):
+    """Collect visible text from HTML, turning block boundaries into newlines."""
+
+    def __init__(self) -> None:
+        super().__init__(convert_charrefs=True)
+        self.parts: list[str] = []
+        self._skip = 0
+
+    def handle_starttag(self, tag: str, attrs) -> None:
+        tag = tag.lower()
+        if tag in _HTML_SKIP:
+            self._skip += 1
+        elif not self._skip and tag in _HTML_BREAK:
+            self.parts.append("\n")
+
+    def handle_startendtag(self, tag: str, attrs) -> None:
+        if not self._skip and tag.lower() in _HTML_BREAK:
+            self.parts.append("\n")
+
+    def handle_endtag(self, tag: str) -> None:
+        tag = tag.lower()
+        if tag in _HTML_SKIP:
+            self._skip = max(0, self._skip - 1)
+        elif not self._skip and tag in _HTML_BREAK:
+            self.parts.append("\n")
+
+    def handle_data(self, data: str) -> None:
+        if not self._skip:
+            self.parts.append(data)
+
+
+def _html_text(raw: str) -> str:
+    parser = _HTMLText()
+    try:
+        parser.feed(raw)
+        parser.close()
+    except Exception:  # noqa: BLE001 - malformed HTML still has usable text before the error
+        pass
+    return "".join(parser.parts)
+
+
+def _excerpt_lines(value: Any, max_lines: int) -> str:
+    """The first ``max_lines`` non-empty lines, whitespace-collapsed and bounded."""
+    if not isinstance(value, str):
+        return ""
+    lines: list[str] = []
+    for raw in value.replace("\r\n", "\n").replace("\r", "\n").split("\n"):
+        line = " ".join(raw.split())
+        if line:
+            lines.append(line)
+            if len(lines) >= max_lines:
+                break
+    return "\n".join(lines)[:EXCERPT_MAX_CHARS].rstrip()
+
+
+def _excerpt(bookmark: dict[str, Any], content: dict[str, Any], max_lines: int) -> str:
+    """The first lines of the Bookmark itself: note/asset text, page text or description."""
+    btype = content.get("type")
+    candidates: list[Any] = []
+    if btype == "text":
+        candidates.append(content.get("text"))
+    elif btype == "link":
+        html = content.get("htmlContent")
+        if isinstance(html, str) and html.strip():
+            candidates.append(_html_text(html))
+        candidates.append(content.get("description"))
+    elif btype == "asset":
+        candidates.append(content.get("content"))
+    candidates.append(bookmark.get("note"))  # a user note, when the content is empty
+    for candidate in candidates:
+        excerpt = _excerpt_lines(candidate, max_lines)
+        if excerpt:
+            return excerpt
+    return ""
+
 
 # --------------------------------------------------------------------------- row extras
 # Opt-in extras (cell toggles under "More options"), all off by default. Images
@@ -597,9 +711,10 @@ _IMAGE_POOL = ThreadPoolExecutor(max_workers=IMAGE_WORKERS)
 
 
 def _with_extras(rows: list[dict], bookmarks: list[dict], options: dict, ctx: dict,
-                 core, instance: dict, started: float) -> list[dict]:
+                 core, instance: dict, started: float, *, lines: int = 0) -> list[dict]:
     want = {k: _on(options.get(f"show_{k}")) for k in ("tags", "summary", "favicon", "thumbnails")}
     want["thumbnails"] = want["thumbnails"] and _roomy(ctx)
+    want["excerpt"] = lines > 0
     if not any(want.values()):
         return rows
     pillow = _pillow()
@@ -612,6 +727,8 @@ def _with_extras(rows: list[dict], bookmarks: list[dict], options: dict, ctx: di
         if want["summary"]:
             summary = bm.get("summary")
             row["summary"] = summary.strip() if isinstance(summary, str) else ""
+        if want["excerpt"]:
+            row["excerpt"] = _excerpt(bm, content, lines)
         if want["favicon"]:
             row["favicon"] = ""
             if pillow and _http_url(content.get("favicon")):
