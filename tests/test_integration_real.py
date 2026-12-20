@@ -73,6 +73,18 @@ def test_favourites_source_returns_only_valid_rows(host, real_karakeep):
         assert item["type"] in BOOKMARK_TYPES, item
 
 
+def test_show_content_returns_the_first_lines_of_each_bookmark(host, real_karakeep):
+    host.add_instance("Real", real_karakeep.base_url, api_key=real_karakeep.api_key)
+
+    out = host.fetch({"show_content": "2"})
+
+    assert "error" not in out, out
+    assert out["excerpt_lines"] == 2
+    for item in out["items"]:
+        assert isinstance(item["excerpt"], str), item
+        assert len(item["excerpt"].splitlines()) <= 2, item
+
+
 def test_count_display_returns_a_count(host, real_karakeep):
     host.add_instance("Real", real_karakeep.base_url, api_key=real_karakeep.api_key)
 
