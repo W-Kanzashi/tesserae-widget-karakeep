@@ -577,9 +577,11 @@ def _domain(url: str) -> str:
 # are downscaled with Pillow and inlined as data: URIs (the panel may be offline
 # and the payload is embedded in the page); without Pillow they are omitted and
 # never fetched. Thumbnails: the stored banner asset (Karakeep, with the API
-# Key) -> the page's remote preview image (any host, never with the API Key) ->
-# none. Every fetch is bounded: <= MAX_TIMEOUT per request, the whole render
-# within EXTRAS_DEADLINE of fetch() starting, IMAGE_MAX_BYTES per download.
+# Key) -> the page's remote preview image (any public host, never with the API
+# Key) -> none. Remote image URLs come from the bookmarked page, so they only go
+# through Tesserae's SSRF guard (see ``_download_remote``). Every fetch is
+# bounded: <= IMAGE_TIMEOUT per request, the whole render within EXTRAS_DEADLINE
+# of fetch() starting, IMAGE_MAX_BYTES per download, IMAGE_MAX_PIXELS per decode.
 
 EXTRAS_DEADLINE = 8.0  # s since fetch() started; Tesserae's page budget is 12 s
 IMAGE_TIMEOUT = 4.0
@@ -715,20 +717,34 @@ def _download_asset(fetch: _ImageFetch, asset_id: str, timeout: float) -> bytes 
         return None
 
 
-def _download_remote(url: str, timeout: float) -> bytes | None:
-    """A third-party image (og:image, favicon): no credentials, SSRF-guarded, size-capped."""
-    from app.net_guard import BlockedURLError, fetch_bytes
-
+def _net_guard():
+    """Tesserae's SSRF guard (``app.net_guard``), or None on a host too old to have
+    its ``fetch_bytes`` (remote images are then omitted, never fetched unguarded)."""
     try:
-        raw, _ = fetch_bytes(
+        from app import net_guard
+    except ImportError:
+        return None
+    return net_guard if callable(getattr(net_guard, "fetch_bytes", None)) else None
+
+
+def _download_remote(url: str, timeout: float) -> bytes | None:
+    """A third-party image (og:image, favicon): no credentials, SSRF-guarded, size-capped.
+
+    The URL is whatever the bookmarked page declared, so it is fetched only through
+    ``app.net_guard``: loopback, private and link-local (cloud metadata) addresses
+    are refused, on the first request and on every redirect hop.
+    """
+    guard = _net_guard()
+    if guard is None:
+        return None
+    try:
+        raw, _ = guard.fetch_bytes(
             url,
             headers={"Accept": "image/*", "User-Agent": REMOTE_USER_AGENT},
             timeout=timeout,
             max_bytes=IMAGE_MAX_BYTES,
         )
-    except BlockedURLError:
-        return None
-    except Exception:  # noqa: BLE001 - HTTP errors, timeouts, TLS, oversized, bad URLs: just no image
+    except Exception:  # noqa: BLE001 - blocked URL, too large, HTTP errors, timeouts, TLS: just no image
         return None
     return raw
 
