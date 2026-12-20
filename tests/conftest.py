@@ -232,18 +232,20 @@ def _no_proxy(monkeypatch):
 
 
 @pytest.fixture(autouse=True)
-def _stub_net_guard(monkeypatch):
+def net_guard(monkeypatch):
     """Provide Tesserae's ``app.net_guard`` surface when running offline without the host.
 
-    Allows loopback so tests can hit ``remote_site``; tests covering SSRF refusal
-    monkeypatch ``app.net_guard.fetch_bytes`` to raise ``BlockedURLError``.
+    Everything in the tests lives on 127.0.0.1, which the real guard refuses for public
+    requests, so tests mark off-limits origins by adding them to ``net_guard.private``
+    (e.g. ``net_guard.private.add(remote_site.base_url)``). They are refused on the first
+    request and on every redirect hop, before anything is sent.
     """
     class BlockedURLError(ValueError):
         pass
 
-    opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))
+    private: set[str] = set()
 
-    def _check_url(url: str) -> None:
+    def _check_operator_url(url: str) -> None:
         import ipaddress
         parts = urllib.parse.urlsplit(url)
         if parts.scheme not in ("http", "https") or not parts.hostname:
@@ -255,10 +257,23 @@ def _stub_net_guard(monkeypatch):
         if ip.is_link_local or ip.is_multicast or ip.is_unspecified:
             raise BlockedURLError("host is link-local/metadata")
 
+    def _check_public_url(url: str) -> None:
+        _check_operator_url(url)
+        parts = urllib.parse.urlsplit(url)
+        if f"{parts.scheme}://{parts.netloc}" in private:
+            raise BlockedURLError("host is loopback/private")
+
+    class _GuardedRedirects(urllib.request.HTTPRedirectHandler):
+        def redirect_request(self, req, fp, code, msg, hdrs, newurl):
+            _check_public_url(newurl)
+            return super().redirect_request(req, fp, code, msg, hdrs, newurl)
+
+    opener = urllib.request.build_opener(urllib.request.ProxyHandler({}), _GuardedRedirects())
+
     def fetch_bytes(url: str, *, headers: dict[str, str] | None = None,
                     timeout: float = 8.0, max_bytes: int = 5 * 1024 * 1024,
                     allow_local: bool = False) -> tuple[bytes, str]:
-        _check_url(url)
+        (_check_operator_url if allow_local else _check_public_url)(url)
         req = urllib.request.Request(url, headers=dict(headers or {}))
         with opener.open(req, timeout=timeout) as resp:
             raw = resp.read(max_bytes + 1)
@@ -274,8 +289,9 @@ def _stub_net_guard(monkeypatch):
     guard_mod = ModuleType("app.net_guard")
     guard_mod.BlockedURLError = BlockedURLError  # type: ignore[attr-defined]
     guard_mod.fetch_bytes = fetch_bytes  # type: ignore[attr-defined]
-    guard_mod.assert_operator_url = _check_url  # type: ignore[attr-defined]
-    guard_mod.assert_public_url = _check_url  # type: ignore[attr-defined]
+    guard_mod.assert_operator_url = _check_operator_url  # type: ignore[attr-defined]
+    guard_mod.assert_public_url = _check_public_url  # type: ignore[attr-defined]
+    guard_mod.private = private  # type: ignore[attr-defined]
     monkeypatch.setitem(sys.modules, "app.net_guard", guard_mod)
     monkeypatch.setattr(app_mod, "net_guard", guard_mod, raising=False)
     return guard_mod
