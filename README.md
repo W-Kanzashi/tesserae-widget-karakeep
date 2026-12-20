@@ -75,6 +75,7 @@ Each **Karakeep, Bookmarks** cell has these options. The first few are always vi
 | **Title** | Source's name | Header text. |
 | **Show tags** | off | Each row lists the Bookmark's tags. |
 | **Show summary** | off | Large cells show each Bookmark's AI summary from Karakeep, when it has one. |
+| **Show first lines** | Off | List cells show the first 1, 2 or 3 lines of each Bookmark's own text (note text, page text or link description), not Karakeep's AI summary. |
 | **Show favicon** | off | Each link shows its site icon. |
 | **Show thumbnails** | off | Medium and large cells show each link's preview image: the one Karakeep stored (needs `assets:read`), else the page's own. |
 | **Refresh** | With dashboard | How often Karakeep is asked; see [Refresh and stale data](#refresh-and-stale-data). |

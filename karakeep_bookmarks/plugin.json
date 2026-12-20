@@ -1,7 +1,7 @@
 {
   "tesserae_compat": "1.x",
   "name": "Karakeep, Bookmarks",
-  "version": "0.1.2",
+  "version": "0.2.0",
   "kind": "widget",
   "description": "Your newest Karakeep Bookmarks: title, domain and age. Read-only.",
   "icon": "ph-bookmarks-simple",
@@ -221,6 +221,32 @@
       "default": false,
       "advanced": true,
       "help": "Large cells show each Bookmark's AI summary from Karakeep, when there is one."
+    },
+    {
+      "name": "show_content",
+      "type": "select",
+      "label": "Show first lines",
+      "default": "off",
+      "advanced": true,
+      "choices": [
+        {
+          "value": "off",
+          "label": "Off"
+        },
+        {
+          "value": "1",
+          "label": "1 line"
+        },
+        {
+          "value": "2",
+          "label": "2 lines"
+        },
+        {
+          "value": "3",
+          "label": "3 lines"
+        }
+      ],
+      "help": "List cells show the first 1, 2 or 3 lines of each Bookmark's own text (note, page content or description), not Karakeep's AI summary."
     },
     {
       "name": "show_favicon",

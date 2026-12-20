@@ -174,14 +174,14 @@ export default async function render(shadow, ctx) {
   const size = ["xs", "sm", "md", "lg"].includes(ctx?.cell?.size) ? ctx.cell.size : "md";
   const data = ctx?.data ?? {};
   // Layout tweaks, colours from theme tokens only: each row is one column (plus the thumbnail), with the
-  // domain · age line last, under the summary and tags. fitRows() trims rows that don't fit.
+  // domain · age line last, under the excerpt, summary and tags. fitRows() trims rows that don't fit.
   const css = `<link rel="stylesheet" href="/static/style/spectra-widgets.css">
     <style>
       /* No bold anywhere: the theme's regular weight for every text (.w.w beats .w-title h3). */
       .w.w, .w.w * { font-weight: var(--fw-regular); }
       .list-row { grid-template-columns: minmax(0, 1fr); align-items: start; }
       .list-row.has-thumb { grid-template-columns: auto minmax(0, 1fr); }
-      /* One column of lines per Bookmark, spaced so title, summary, tags and site · age read
+      /* One column of lines per Bookmark, spaced so title, excerpt, summary, tags and site · age read
          as separate lines; hierarchy from size and weight first, colour second (paper and the
          ink-* themes give all three text tokens the same colour). */
       .kk-main { min-width: 0; display: flex; flex-direction: column; gap: 0.2em; }
@@ -191,8 +191,14 @@ export default async function render(shadow, ctx) {
       .w.w .list-title { font-weight: var(--fw-medium); white-space: normal; line-height: 1.15;
         display: -webkit-box; -webkit-line-clamp: 2; line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
       .size-lg .list-title { font-size: var(--fs-lead); }
-      .kk-summary { margin: 0; font-size: var(--fs-label); line-height: 1.3; color: var(--text-secondary);
-        display: -webkit-box; -webkit-line-clamp: 2; line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+      .kk-summary, .kk-excerpt { margin: 0; font-size: var(--fs-label); line-height: 1.3; color: var(--text-secondary);
+        display: -webkit-box; -webkit-box-orient: vertical; overflow: hidden; }
+      .kk-summary { -webkit-line-clamp: 2; line-clamp: 2; }
+      /* First lines of the Bookmark itself: 1, 2 or 3 lines, preserving its own line breaks. */
+      .kk-excerpt { white-space: pre-line; overflow-wrap: anywhere; }
+      .kk-excerpt.kk-lines-1 { -webkit-line-clamp: 1; line-clamp: 1; }
+      .kk-excerpt.kk-lines-2 { -webkit-line-clamp: 2; line-clamp: 2; }
+      .kk-excerpt.kk-lines-3 { -webkit-line-clamp: 3; line-clamp: 3; }
       /* Tags: filled chips (no borders, they vanish when dithered) in the tags accent. */
       .kk-tags { display: flex; gap: var(--space-1); font-size: var(--fs-label); overflow: hidden; }
       .kk-tag, .kk-more { flex: none; white-space: nowrap; line-height: 1.35; }
@@ -252,6 +258,7 @@ export default async function render(shadow, ctx) {
   const items = Array.isArray(data.items) ? data.items : [];
   const demo = data.demo ? demoTitles(t) : {};
   const roomy = size === "md" || size === "lg"; // thumbnails never at xs/sm
+  const excerptLines = [1, 2, 3].includes(Number(data.excerpt_lines)) ? Number(data.excerpt_lines) : 0;
   const rows = items.map((it, i) => {
     const where = it.type === "link" ? it.domain : typeLabels[it.type] || it.domain;
     const when = ago(it.created_at, locale);
@@ -262,6 +269,7 @@ export default async function render(shadow, ctx) {
     const favicon = inlineImage(it.favicon);
     const thumb = roomy ? inlineImage(it.thumbnail) : "";
     const tags = Array.isArray(it.tags) ? it.tags.filter((x) => String(x ?? "").trim()) : [];
+    const excerpt = excerptLines ? String(it.excerpt ?? "").trim() : "";
     const summary = size === "lg" ? String(it.summary ?? "").trim() : ""; // full-panel cells only
     const icon = favicon
       ? `<img class="kk-favicon" src="${esc(favicon)}" alt="">`
@@ -271,8 +279,9 @@ export default async function render(shadow, ctx) {
           ${icon}
           <span class="list-title">${esc(demo[it.id] ?? it.title)}</span>
         </div>`;
-    // Title, then summary, then tags, then the domain · age line.
-    const extra = (summary ? `<p class="kk-summary">${esc(summary)}</p>` : "")
+    // Title, then the Bookmark's own first lines, then summary, then tags, then the domain · age line.
+    const extra = (excerpt ? `<p class="kk-excerpt kk-lines-${excerptLines}">${esc(excerpt)}</p>` : "")
+      + (summary ? `<p class="kk-summary">${esc(summary)}</p>` : "")
       + (tags.length
         ? `<div class="kk-tags">${tags.map((x) => `<span class="kk-tag">${esc(x)}</span>`).join("")}`
           + `<span class="kk-more" hidden></span></div>`
