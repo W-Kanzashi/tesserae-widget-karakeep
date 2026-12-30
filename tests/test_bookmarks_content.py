@@ -98,6 +98,18 @@ def test_link_excerpt_strips_html_and_keeps_the_first_lines_only(host, fake_kara
     assert "AI summary" not in item["excerpt"]
 
 
+def test_link_excerpt_handles_an_unclosed_head_and_a_stray_title(host, fake_karakeep):
+    html = ("<html><head><title>Ignored title</title>"
+            "<body><p>First line</p><p>Second line</p></body></html>")
+    bm = _single_link(htmlContent=html, description="Meta description")
+    fake_karakeep.route("/api/v1/bookmarks", _page(bm))
+    host.add_instance("Home", fake_karakeep.base_url)
+
+    out = host.fetch({"show_content": "2"})
+
+    assert out["items"][0]["excerpt"] == "First line\nSecond line"
+
+
 def test_blank_html_falls_back_to_description_then_user_note(host, fake_karakeep):
     with_desc = _single_link(htmlContent="   \n", description="Meta description")
     with_note = _single_link(htmlContent=None, description=None)
