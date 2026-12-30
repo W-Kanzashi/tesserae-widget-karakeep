@@ -602,7 +602,10 @@ def _domain(url: str) -> str:
 
 EXCERPT_LINES_MAX = 3
 EXCERPT_MAX_CHARS = 600
-_HTML_SKIP = frozenset({"head", "script", "style", "noscript", "template", "svg"})
+_HTML_SKIP = frozenset({"head", "title", "script", "style", "noscript", "template", "svg"})
+_HTML_HEAD_TAGS = frozenset({
+    "base", "title", "meta", "link", "style", "script", "noscript", "template",
+})
 _HTML_BREAK = frozenset({
     "address", "article", "aside", "blockquote", "dd", "div", "dl", "dt", "figcaption",
     "figure", "footer", "h1", "h2", "h3", "h4", "h5", "h6", "header", "hr", "li", "main",
@@ -616,24 +619,39 @@ class _HTMLText(HTMLParser):
     def __init__(self) -> None:
         super().__init__(convert_charrefs=True)
         self.parts: list[str] = []
-        self._skip = 0
+        self._skip: list[str] = []  # open skipped tags, innermost last
+
+    def _close_unclosed_head(self, tag: str) -> None:
+        # HTML allows <head> to end implicitly when body content starts.
+        if self._skip == ["head"] and tag not in _HTML_HEAD_TAGS:
+            self._skip.clear()
 
     def handle_starttag(self, tag: str, attrs) -> None:
         tag = tag.lower()
         if tag in _HTML_SKIP:
-            self._skip += 1
-        elif not self._skip and tag in _HTML_BREAK:
+            self._skip.append(tag)
+            return
+        self._close_unclosed_head(tag)
+        if not self._skip and tag in _HTML_BREAK:
             self.parts.append("\n")
 
     def handle_startendtag(self, tag: str, attrs) -> None:
-        if not self._skip and tag.lower() in _HTML_BREAK:
+        tag = tag.lower()
+        if tag in _HTML_SKIP:
+            return  # a self-closing skipped tag has no content
+        self._close_unclosed_head(tag)
+        if not self._skip and tag in _HTML_BREAK:
             self.parts.append("\n")
 
     def handle_endtag(self, tag: str) -> None:
         tag = tag.lower()
-        if tag in _HTML_SKIP:
-            self._skip = max(0, self._skip - 1)
-        elif not self._skip and tag in _HTML_BREAK:
+        if self._skip:
+            if tag in self._skip:
+                while self._skip:
+                    if self._skip.pop() == tag:
+                        break
+            return
+        if tag in _HTML_BREAK:
             self.parts.append("\n")
 
     def handle_data(self, data: str) -> None:
